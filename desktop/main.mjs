@@ -9,6 +9,7 @@ import { createStorage } from './storage.mjs';
 import { createReceiver } from './server.mjs';
 import { createActivityStore } from './state.mjs';
 import { createHookManager } from './integrations/hooks.mjs';
+import { createHitRegionController } from './hit-region.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.join(app.getPath('appData'), 'WhalePetDesktop');
@@ -18,9 +19,9 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'whalepet', privileges: { standa
 const lock = app.requestSingleInstanceLock();
 if (!lock) app.quit();
 
-let petWindow, settingsWindow, tray, storage, activity, hooks, receiver;
-let actionList = [], connections = {}, hitRegions = [], selected = false, dragState = null, menuOpen = false;
-let ignoreMouse = true, pollTimer = null, publishTimer, quitting = false, lastTrayVisible = null;
+let petWindow, settingsWindow, tray, storage, activity, hooks, receiver, hitController;
+let actionList = [], connections = {};
+let pollTimer = null, publishTimer, quitting = false, lastTrayVisible = null, ownsConnectionFile = false;
 let lastCursorX = NaN, lastCursorY = NaN;
 const assets = app.isPackaged ? path.join(process.resourcesPath, 'assets') : path.join(root, '../assets');
 const bridgeDir = app.isPackaged ? path.join(process.resourcesPath, 'dsh-bridge') : path.join(root, 'dsh-bridge');
@@ -72,21 +73,14 @@ function listen(name, fn) {
     Promise.resolve().then(() => fn(...args)).catch(nativeError);
   });
 }
-function setIgnore(value) {
-  if (ignoreMouse === value || !petWindow || petWindow.isDestroyed()) return;
-  ignoreMouse = value;
-  petWindow.setIgnoreMouseEvents(value, { forward: true });
-}
 function nativePointer(force = false) {
-  if (!petWindow || petWindow.isDestroyed() || !petWindow.isVisible()) return;
+  if (!hitController || !petWindow || petWindow.isDestroyed() || !petWindow.isVisible()) return;
   const cursor = screen.getCursorScreenPoint();
-  if (!force && !dragState && !menuOpen && cursor.x === lastCursorX && cursor.y === lastCursorY) return;
+  const state = hitController.getState();
+  if (!force && !state.dragState && !state.menuOpen && cursor.x === lastCursorX && cursor.y === lastCursorY) return;
   lastCursorX = cursor.x;
   lastCursorY = cursor.y;
-  const bounds = petWindow.getBounds();
-  const x = cursor.x - bounds.x, y = cursor.y - bounds.y;
-  const onPet = hitRegions.some((r) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height);
-  setIgnore(!(onPet || selected || dragState || menuOpen));
+  hitController.evaluatePointer(cursor, petWindow.getBounds());
 }
 function startPointerPoll() {
   if (pollTimer || quitting) return;
@@ -104,37 +98,30 @@ async function refreshConnections() {
   catch (error) { connections = { codex: { enabled: false, message: error.message }, claude: { enabled: false, message: error.message } }; }
   publish();
 }
-function clearSelection() {
-  if (!selected) return;
-  selected = false;
-  if (petWindow && !petWindow.isDestroyed()) petWindow.setFocusable(false);
-}
 function applyVisibility(visible) {
   if (!petWindow || petWindow.isDestroyed()) return;
   if (visible) {
     petWindow.showInactive();
     startPointerPoll();
-    command({ type: 'sync-hit-regions' });
-    nativePointer(true);
+    hitController.setVisible(true);
   } else {
     stopPointerPoll();
     petWindow.hide();
-    hitRegions = [];
-    clearSelection();
-    dragState = null;
+    hitController.setVisible(false);
   }
 }
 async function setVisible(visible) {
   await storage.save({ pet: { visible } });
-  applyVisibility(visible);
   publish();
+  applyVisibility(visible);
 }
-async function home() { await setVisible(true); command({ type: 'home' }); }
+async function home() { await setVisible(true); command({ type: 'home' }); hitController.requestSync(); }
 async function setDisplay(id, cursor, offset = {}) {
   const display = screen.getAllDisplays().find((d) => d.id === id);
   if (!display) throw new Error('显示器已断开');
   await storage.save({ displayId: id });
-  hitRegions = []; clearSelection();
+  const visible = storage.getConfig().pet.visible;
+  hitController.resetInteraction({ keepVisible: visible });
   petWindow.setBounds(display.workArea);
   if (cursor) {
     command({ type: 'position',
@@ -142,8 +129,8 @@ async function setDisplay(id, cursor, offset = {}) {
       y: Math.max(35, Math.min(display.workArea.height - 35, cursor.y - display.workArea.y - (offset.offsetY || 0))),
       width: display.workArea.width, height: display.workArea.height });
   } else command({ type: 'home' });
-  command({ type: 'sync-hit-regions' });
   publish();
+  if (visible) hitController.requestSync();
 }
 function contextMenu() {
   const menu = Menu.buildFromTemplate([
@@ -158,8 +145,8 @@ function contextMenu() {
     { label: '隐藏', click: () => setVisible(false).catch(nativeError) },
     { label: '退出', click: () => app.quit() },
   ]);
-  menuOpen = true; setIgnore(false);
-  menu.popup({ window: petWindow, callback: () => { menuOpen = false; nativePointer(true); } });
+  hitController.setMenuOpen(true);
+  menu.popup({ window: petWindow, callback: () => { hitController.setMenuOpen(false); } });
 }
 function updateTray() {
   if (!tray || tray.isDestroyed()) return;
@@ -258,6 +245,7 @@ async function setup() {
   const token = randomBytes(32).toString('hex');
   receiver = await createReceiver({ token, onEvent: (event) => activity.ingest(event) });
   await writeFile(path.join(dataDir, 'connection.json'), JSON.stringify({ endpoint: receiver.endpoint, token }), 'utf8');
+  ownsConnectionFile = true;
   hooks = createHookManager({ dataDir, resourceDir: path.join(root, 'integrations') });
   try { connections = await hooks.status(); }
   catch (error) { connections = { codex: { enabled: false, message: error.message }, claude: { enabled: false, message: error.message } }; }
@@ -269,19 +257,36 @@ async function setup() {
     alwaysOnTop: true, skipTaskbar: true, focusable: false, show: false,
     webPreferences: { preload: path.join(root, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
   });
+  hitController = createHitRegionController({
+    onSendSync: (nonce) => command({ type: 'sync-hit-regions', nonce }),
+    onSendDeselect: () => command({ type: 'deselect' }),
+    onSetIgnore: (value) => { if (petWindow && !petWindow.isDestroyed()) petWindow.setIgnoreMouseEvents(value, { forward: true }); },
+    onSetFocusable: (value) => { if (petWindow && !petWindow.isDestroyed()) petWindow.setFocusable(value); },
+    onFocus: () => { if (petWindow && !petWindow.isDestroyed()) petWindow.focus(); },
+    onPointerRefresh: (force) => nativePointer(force),
+  });
   petWindow.setAlwaysOnTop(true, 'screen-saver');
   petWindow.setIgnoreMouseEvents(true, { forward: true });
   protectWindow(petWindow);
   petWindow.on('close', (event) => { if (!quitting) { event.preventDefault(); setVisible(false).catch(nativeError); } });
+  petWindow.on('unresponsive', () => { stopPointerPoll(); hitController.resetInteraction({ keepVisible: false }); });
+  petWindow.webContents.on('render-process-gone', () => { stopPointerPoll(); hitController.resetInteraction({ keepVisible: false }); });
   petWindow.once('ready-to-show', () => {
     if (storage.getConfig().pet.visible) applyVisibility(true);
   });
 
   handle('bootstrap', snapshot);
   handle('save-config', async (patch) => {
+    const prev = storage.getConfig();
     const config = await storage.save(patch);
-    applyVisibility(config.pet.visible);
-    publish(); return snapshot();
+    publish();
+    const visibilityChanged = prev.pet.visible !== config.pet.visible;
+    if (visibilityChanged || !config.pet.visible) {
+      applyVisibility(config.pet.visible);
+    } else if (config.pet.visible && (patch?.pet?.size !== undefined || patch?.pet?.posX !== undefined || patch?.pet?.posY !== undefined)) {
+      hitController.requestSync();
+    }
+    return snapshot();
   });
   handle('connect', async (source) => {
     if (!['codex', 'claude'].includes(source)) throw new Error('未知来源');
@@ -338,25 +343,20 @@ async function setup() {
   listen('preview', (id) => { if (typeof id === 'string' && id.length < 180) command({ type: 'preview', id }); });
   listen('reveal-data', () => shell.openPath(dataDir));
   listen('hit-regions', (data) => {
-    if (!data || !Array.isArray(data.regions)) return;
-    hitRegions = data.regions.slice(0, 8).filter((r) => r && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(r[k])));
-    const nextSelected = data.selected === true;
-    if (nextSelected !== selected) {
-      selected = nextSelected; petWindow.setFocusable(selected);
-      if (selected) petWindow.focus();
-    }
-    nativePointer(true);
+    hitController.onHitRegions(data, { windowVisible: Boolean(petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) });
   });
   listen('drag', async (data) => {
     if (data?.active === true) {
-      dragState = { offsetX: Number.isFinite(data.offsetX) ? data.offsetX : 0, offsetY: Number.isFinite(data.offsetY) ? data.offsetY : 0 };
-    } else if (dragState) {
-      const offset = dragState; dragState = null;
-      const cursor = screen.getCursorScreenPoint();
-      const display = screen.getDisplayNearestPoint(cursor);
-      if (display.id !== currentDisplay().id) await setDisplay(display.id, cursor, offset);
+      hitController.setDrag({ offsetX: Number.isFinite(data.offsetX) ? data.offsetX : 0, offsetY: Number.isFinite(data.offsetY) ? data.offsetY : 0 });
+    } else {
+      const offset = hitController.getState().dragState;
+      hitController.setDrag(null);
+      if (offset) {
+        const cursor = screen.getCursorScreenPoint();
+        const display = screen.getDisplayNearestPoint(cursor);
+        if (display.id !== currentDisplay().id) await setDisplay(display.id, cursor, offset);
+      }
     }
-    nativePointer(true);
   });
   const trayImage = nativeImage.createFromPath(path.join(assets, 'plugin-logo.png')).resize({ width: 24, height: 24 });
   tray = new Tray(trayImage);
@@ -364,7 +364,12 @@ async function setup() {
   updateTray();
   if (storage.getConfig().pet.visible) startPointerPoll();
   for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, () => {
-    if (!petWindow.isDestroyed()) { petWindow.setBounds(currentDisplay().workArea); command({ type: 'home' }); publish(); }
+    if (!petWindow.isDestroyed()) {
+      petWindow.setBounds(currentDisplay().workArea);
+      command({ type: 'home' });
+      publish();
+      if (storage.getConfig().pet.visible) hitController.requestSync();
+    }
   });
   await petWindow.loadURL('whalepet://app/pet.html');
   if (storage.firstRun) showSettings();
@@ -374,8 +379,10 @@ app.on('second-instance', () => { if (storage) { home().catch(nativeError); show
 app.on('activate', showSettings);
 app.on('window-all-closed', () => {});
 app.on('before-quit', () => {
-  quitting = true; stopPointerPoll(); clearTimeout(publishTimer);
+  quitting = true; stopPointerPoll(); hitController?.stopRetry(); clearTimeout(publishTimer);
   receiver?.close(); activity?.close(); tray?.destroy();
-  try { rmSync(path.join(dataDir, 'connection.json'), { force: true }); } catch { /* ignore */ }
+  if (lock && ownsConnectionFile) {
+    try { rmSync(path.join(dataDir, 'connection.json'), { force: true }); } catch { /* ignore */ }
+  }
 });
 if (lock) app.whenReady().then(setup).catch((error) => { nativeError(error); app.quit(); });

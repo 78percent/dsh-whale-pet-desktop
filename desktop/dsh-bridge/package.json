@@ -18,15 +18,8 @@
     "node": "^22.19.0 || >=24.0.0"
   },
   "dsh": {
-    "compatibility": {
-      "dsh": "^0.1.0-rc.6 || ^0.1.2-rc.1 || ^0.2.0-rc.2 || ^0.2.2-rc.1 || ^0.3.0-rc.1",
-      "node": "^22.19.0 || >=24.0.0",
-      "platform": "web",
-      "externalCredentials": "optional"
-    },
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
-      "inject": ["@deepseek-ai/dsh-client-connection", "@deepseek-ai/dsh-client-runtime"],
       "platform": "web"
     }
   }

@@ -5,7 +5,7 @@ WhalePet Desktop builds upon the upstream project and bundles open-source runtim
 ## Upstream Project
 
 - **dsh-whale-pet** (`luweiyabo/dsh-whale-pet`)
-  - Source code license: MIT (see `UPSTREAM-LICENSE` / root `LICENSE`)
+  - Source code license: MIT (see `LICENSE` in this directory / root `LICENSE`)
   - Animation and visual asset terms: see `ASSET-LICENSE.md` and `THIRD_PARTY_ASSETS.md`
 
 ## Bundled Runtime Components

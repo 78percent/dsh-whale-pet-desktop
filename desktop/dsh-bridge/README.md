@@ -2,7 +2,7 @@
 
 把本机 **DSH Web 页面（`--profile web`）** 的会话状态同步给 WhalePet Windows 桌宠。桥接直接复用上游 `dsh-whale-pet` 的 `host-api.js` 与 `activity.js`，不绘制网页桌宠也不带动画资源，可与原网页版插件共存。
 
-适用范围：DSH Web profile（`--profile web`，区别于 DSH Desktop 的 `desktop` profile），兼容声明覆盖 `^0.1.0-rc.6 || ^0.1.2-rc.1 || ^0.2.0-rc.2 || ^0.2.2-rc.1 || ^0.3.0-rc.1`。
+适用范围：DSH Web profile（`--profile web`，区别于 DSH Desktop 的 `desktop` profile），`engines.dsh` 覆盖 `^0.1.0-rc.6 || ^0.1.2-rc.1 || ^0.2.0-rc.2 || ^0.2.2-rc.1 || ^0.3.0-rc.1`（其中 `0.3.0-rc.1` 为按上游协议静态对齐，尚未实机验证）。
 
 ## 安装与移除
 

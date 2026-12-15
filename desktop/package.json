@@ -1,19 +1,19 @@
 {
   "name": "whale-pet-desktop",
   "productName": "WhalePet",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Windows whale companion for Codex, Claude Code and DeepSeek Harness",
   "author": "78percent; based on luweiyabo/dsh-whale-pet",
   "homepage": "https://github.com/78percent/dsh-whale-pet-desktop",
   "repository": { "type": "git", "url": "https://github.com/78percent/dsh-whale-pet-desktop.git", "directory": "desktop" },
-  "license": "SEE LICENSE IN ../LICENSE",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "type": "module",
   "main": "main.mjs",
   "scripts": {
     "build": "node build.mjs",
-    "check": "node --check main.mjs && node --check server.mjs && node --check state.mjs && node --check storage.mjs && node --check preload.cjs && node --check integrations/hooks.mjs && node --check integrations/codex.mjs && node --check dsh-bridge/lib/index.js",
-    "test": "node --test test/*.test.mjs",
+    "check": "node --check main.mjs && node --check build.mjs && node --check overlay.mjs && node --check hit-region.mjs && node --check server.mjs && node --check state.mjs && node --check storage.mjs && node --check preload.cjs && node --check integrations/hooks.mjs && node --check integrations/codex.mjs && node --check dsh-bridge/lib/index.js",
+    "test": "node --test tests/*.spec.mjs",
     "start": "electron .",
     "package": "npm run build && electron-builder --win portable --x64"
   },
@@ -34,7 +34,7 @@
     "files": ["*.mjs", "preload.cjs", "integrations/**/*", "dist/**/*", "package.json", "README.md", "!build.mjs"],
     "extraResources": [
       {"from": "../assets", "to": "assets", "filter": ["thumb/**/*", "plugin-logo.png"]},
-      {"from": "../LICENSE", "to": "notices/UPSTREAM-LICENSE"},
+      {"from": "LICENSE", "to": "notices/LICENSE"},
       {"from": "../ASSET-LICENSE.md", "to": "notices/ASSET-LICENSE.md"},
       {"from": "../THIRD_PARTY_ASSETS.md", "to": "notices/THIRD_PARTY_ASSETS.md"},
       {"from": "THIRD_PARTY_NOTICES.md", "to": "notices/THIRD_PARTY_NOTICES.md"},

@@ -239,30 +239,24 @@ test('account/plan 数据端点不进入 key 分支，未知路由明确 unsuppo
 });
 
 test('钱包已授权时才会进入 credentials.resolve', async () => {
-    const prevKey = process.env.DEEPSEEK_API_KEY;
-    delete process.env.DEEPSEEK_API_KEY;
-    try {
-        const calls = [];
-        const routes = createHost({
-            balance: { allowApiKey: true },
-            credentials: {
-                resolve(ref) {
-                    calls.push(ref);
-                    return Promise.resolve(undefined);
-                },
+    const calls = [];
+    const routes = createHost({
+        balance: { allowApiKey: true },
+        credentials: {
+            resolve(ref) {
+                calls.push(ref);
+                return Promise.resolve(undefined);
             },
-        });
-        const handler = routes.get('/whale-pet/api/balance');
-        const result = await invokeJson(
-            handler,
-            '/whale-pet/api/balance?route=deepseek-official&model=deepseek-chat'
-        );
-        assert.equal(result.status, 200);
-        assert.equal(result.body.source, 'wallet');
-        assert.equal(result.body.status, 'error');
-        assert.equal(result.body.errorCode, 'missing-key');
-        assert.ok(calls.length > 0, '授权后才解析 key');
-    } finally {
-        if (prevKey !== undefined) process.env.DEEPSEEK_API_KEY = prevKey;
-    }
+        },
+    });
+    const handler = routes.get('/whale-pet/api/balance');
+    const result = await invokeJson(
+        handler,
+        '/whale-pet/api/balance?route=deepseek-official&model=deepseek-chat'
+    );
+    assert.equal(result.status, 200);
+    assert.equal(result.body.source, 'wallet');
+    assert.equal(result.body.status, 'error');
+    assert.equal(result.body.errorCode, 'missing-key');
+    assert.ok(calls.length > 0, '授权后才解析 key');
 });

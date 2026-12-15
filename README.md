@@ -49,7 +49,7 @@
 | 系统 | Windows 10 / 11（x64） |
 | Codex | 桌面端与 CLI（一键配置用户级 Hooks） |
 | Claude Code | 一键配置用户级 Hooks（建议 v2.1.295+） |
-| DeepSeek Harness | 通过桥接插件接入 **Web profile（`--profile web`）**，区别于 DSH Desktop 的 `desktop` profile；兼容声明覆盖 `0.1.x` / `0.2.x` / `0.3.0-rc.1` |
+| DeepSeek Harness | 通过桥接插件接入 **Web profile（`--profile web`）**，区别于 DSH Desktop 的 `desktop` profile；`engines.dsh` 声明覆盖 `0.1.x` / `0.2.x` / `0.3.0-rc.1`（其中 `0.3.0-rc.1` 目前为按上游协议静态对齐，尚未在 DSH 0.3.0 实机验证） |
 
 ## 快速上手
 
@@ -84,7 +84,9 @@ dsh plugin --profile web add "你的导出目录/whale-pet-dsh-bridge"
 
 ## 数据目录
 
-配置、自定义动画和配置备份保存在 `%APPDATA%\WhalePetDesktop`（其中的 `connection.json` 包含本机通信 token，不要分享给他人）。
+配置、自定义动画和配置备份保存在 `%APPDATA%\WhalePetDesktop`：
+- `connection.json`：本机通信端口与随机 token，请勿分享给他人。
+- `hook-backups/`：一键配置前自动备份的原配置文件，默认最多保留最近 20 份（可能包含你的个人配置/凭据，请勿分享）。
 
 ## 从源码构建
 
@@ -101,7 +103,7 @@ npm run package
 
 ## 许可与版权
 
-- **源代码**：上游项目与桌面端代码均采用 MIT License，见 [LICENSE](./LICENSE)。
+- **源代码**：上游项目与桌面端代码采用 MIT License（桌面端双版权与混合许可说明见 [desktop/LICENSE](./desktop/LICENSE)，上游根许可见 [LICENSE](./LICENSE)）。
 - **动画素材**：遵循上游非商用素材许可，见 [ASSET-LICENSE.md](./ASSET-LICENSE.md) 与 [THIRD_PARTY_ASSETS.md](./THIRD_PARTY_ASSETS.md)。
 - **第三方组件**：内置 Electron、React 等开源声明见 [desktop/THIRD_PARTY_NOTICES.md](./desktop/THIRD_PARTY_NOTICES.md)。
 

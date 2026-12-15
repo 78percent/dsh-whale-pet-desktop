@@ -11,15 +11,10 @@ export function createBehaviorChain(deps) {
         DEFAULT_CONFIG,
         FOLLOW_CHANCE,
         IDLE,
-        INTENT,
         MOVES,
         TURN,
         animEntry,
-        api,
         cfgRef,
-        dragRef,
-        intentActionsRef,
-        intentRef,
         localeNowRef,
         pickFrom,
         playNext,
@@ -49,20 +44,6 @@ export function createBehaviorChain(deps) {
     // 播完按概率选下一个；概率与动作池读设置配置，缺省用代码默认。
     // 点击/拖拽打断的动画播完后先回待机（缓冲），待机播完再进随机链。
     var pickNext = () => {
-        if (
-            api &&
-            api.desktopMode &&
-            intentRef &&
-            intentRef.current !== INTENT.IDLE &&
-            (!dragRef || !dragRef.current.active)
-        ) {
-            var desktopPool = (intentActionsRef && intentActionsRef.current) || [];
-            var desktopAnim = pickFrom(desktopPool);
-            if (desktopAnim) {
-                playNext(desktopAnim, false);
-                return;
-            }
-        }
         var b = (cfgRef.current && cfgRef.current.behavior) || DEFAULT_CONFIG.behavior;
         var acts = (cfgRef.current && cfgRef.current.pools && cfgRef.current.pools.acts) || ACTS;
         var moves = (cfgRef.current && cfgRef.current.pools && cfgRef.current.pools.moves) || MOVES;

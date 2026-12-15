@@ -8,7 +8,7 @@ window.__ModuleLoader__ = {
     }).__internals;
   },
 };
-await import('../../src/client/index.js');
+await import('virtual:whale-pet-client');
 export { runtime, React };
 
 export const intentLabels = {

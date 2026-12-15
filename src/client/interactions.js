@@ -13,7 +13,6 @@ export function useInteractions(deps) {
         GREET_ANIM,
         IDLE,
         INERTIA_MIN_SPEED,
-        INTENT,
         api,
         balanceEnabled,
         cfgRef,
@@ -38,7 +37,6 @@ export function useInteractions(deps) {
         halfW,
         hideRef,
         inertiaRef,
-        intentRef,
         justDraggedRef,
         lastClickAtRef,
         layout,
@@ -197,7 +195,7 @@ export function useInteractions(deps) {
                 setPeek(edgeZoneHit(e.clientX, e.clientY, hideRef.current.edge));
             }
             // 回待机并循环（拖完先安静地呼吸，点击后再进行为链）
-            playNext(IDLE, !!(api && api.desktopMode && intentRef && intentRef.current !== INTENT.IDLE));
+            playNext(IDLE, false);
         }
         // 没拖过：交给 handleClick
     };
@@ -234,8 +232,6 @@ export function useInteractions(deps) {
             anim = pickFrom(zoneClicks.length ? zoneClicks : clicks) || IDLE; // 全悬空回落待机
         }
         playNext(anim, true);
-        // Desktop blank space remains click-through; target selection is explicit in its menu.
-        if (api && api.desktopMode) return;
         // 切换选中态：选中后点击屏幕即可让宠物走过去
         var next = !selected;
         setSelected(next);
@@ -256,10 +252,6 @@ export function useInteractions(deps) {
         if (dragRef.current.active || dragRef.current.dragging) return; // 拖拽中不弹
         e.preventDefault(); // 屏蔽浏览器默认菜单
         e.stopPropagation();
-        if (api && api.desktopContextMenu) {
-            api.desktopContextMenu();
-            return;
-        }
         // 钳制在视口内（菜单约 210×210：回家/刷新余额/设置/隐藏，近 2 分钟有提示时多一项）
         var x = Math.min(e.clientX, window.innerWidth - 210);
         var y = Math.min(e.clientY, window.innerHeight - 210);
