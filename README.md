@@ -4,7 +4,7 @@
 
 # WhalePet Desktop
 
-让大肥鱼住进 Windows 桌面：感知 Codex、Claude Code 与 DSH 状态，常驻陪你写代码。
+让大肥鱼住进 Windows 桌面：感知工作状态、回应互动，并在屏幕上自由漫游。
 
 [![GitHub Release](https://img.shields.io/github/v/release/78percent/dsh-whale-pet-desktop?include_prereleases&style=flat-square&logo=github&label=release&color=2ea44f)](https://github.com/78percent/dsh-whale-pet-desktop/releases)
 [![GitHub Downloads](https://img.shields.io/github/downloads/78percent/dsh-whale-pet-desktop/total?style=flat-square&logo=github&label=downloads)](https://github.com/78percent/dsh-whale-pet-desktop/releases)
