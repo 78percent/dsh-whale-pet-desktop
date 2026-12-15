@@ -12,7 +12,7 @@ import { createHookManager } from './integrations/hooks.mjs';
 import { createHitRegionController } from './hit-region.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = path.join(app.getPath('appData'), 'WhalePetDesktop');
+const dataDir = process.env.WHALEPET_DATA_DIR || path.join(app.getPath('appData'), 'WhalePetDesktop');
 app.setPath('userData', dataDir);
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 protocol.registerSchemesAsPrivileged([{ scheme: 'whalepet', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -101,13 +101,18 @@ async function refreshConnections() {
 function applyVisibility(visible) {
   if (!petWindow || petWindow.isDestroyed()) return;
   if (visible) {
-    petWindow.showInactive();
+    // Avoid calling showInactive() repeatedly or after hide() on Windows Electron:
+    // SW_SHOWNOACTIVATE on a focusable:false transparent window can drop pointerdown/mousedown.
+    if (!petWindow.isVisible()) petWindow.showInactive();
+    petWindow.setOpacity(1);
+    petWindow.setAlwaysOnTop(true, 'screen-saver');
     startPointerPoll();
     hitController.setVisible(true);
   } else {
     stopPointerPoll();
-    petWindow.hide();
+    petWindow.setOpacity(0);
     hitController.setVisible(false);
+    petWindow.setIgnoreMouseEvents(true);
   }
 }
 async function setVisible(visible) {
@@ -260,7 +265,11 @@ async function setup() {
   hitController = createHitRegionController({
     onSendSync: (nonce) => command({ type: 'sync-hit-regions', nonce }),
     onSendDeselect: () => command({ type: 'deselect' }),
-    onSetIgnore: (value) => { if (petWindow && !petWindow.isDestroyed()) petWindow.setIgnoreMouseEvents(value, { forward: true }); },
+    onSetIgnore: (value) => {
+      if (!petWindow || petWindow.isDestroyed()) return;
+      if (value) petWindow.setIgnoreMouseEvents(true, { forward: true });
+      else petWindow.setIgnoreMouseEvents(false);
+    },
     onSetFocusable: (value) => { if (petWindow && !petWindow.isDestroyed()) petWindow.setFocusable(value); },
     onFocus: () => { if (petWindow && !petWindow.isDestroyed()) petWindow.focus(); },
     onPointerRefresh: (force) => nativePointer(force),
