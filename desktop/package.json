@@ -33,8 +33,9 @@
     "extraResources": [
       {"from": "../assets", "to": "assets", "filter": ["thumb/**/*", "plugin-logo.png"]},
       {"from": "../LICENSE", "to": "notices/UPSTREAM-LICENSE"},
+      {"from": "../ASSET-LICENSE.md", "to": "notices/ASSET-LICENSE.md"},
       {"from": "../THIRD_PARTY_ASSETS.md", "to": "notices/THIRD_PARTY_ASSETS.md"},
-      {"from": "../THIRD_PARTY_NOTICES.md", "to": "notices/THIRD_PARTY_NOTICES.md"},
+      {"from": "THIRD_PARTY_NOTICES.md", "to": "notices/THIRD_PARTY_NOTICES.md"},
       {"from": "dsh-bridge", "to": "dsh-bridge", "filter": ["lib/**/*", "package.json", "cordis.patch.yml", "README.md", "LICENSE"]}
     ],
     "win": { "target": ["portable"], "icon": "build/icon.ico", "signAndEditExecutable": false },

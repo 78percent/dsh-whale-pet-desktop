@@ -211,9 +211,39 @@ function mount(ctx) {
     let remoteSession;
     try { remote = ctx.remote; } catch { remote = service(ctx, 'remote'); }
     try { remoteSession = remote?.session; } catch { remoteSession = service(ctx, 'remote.session'); }
+    let sessionStatusService = null;
+    if (typeof ctx.inject === 'function') {
+        try {
+            ctx.inject(['uiSession.sessionStatus'], (ready) => {
+                try {
+                    const sub = ready && typeof ready.get === 'function'
+                        ? ready.get('uiSession.sessionStatus')
+                        : ready?.uiSession?.sessionStatus;
+                    sessionStatusService = sub || null;
+                } catch {
+                    sessionStatusService = null;
+                }
+            });
+        } catch {
+            /* Older DSH hosts expose uiSession.sessionStatus directly without a separate service. */
+        }
+    }
+    const readSessionStatus = () => {
+        if (sessionStatusService) return sessionStatusService;
+        const ui = service(ctx, 'uiSession');
+        if (!ui) return undefined;
+        try { return ui.sessionStatus; } catch { return undefined; }
+    };
     const api = resolveHostApi(connection, {
-        modern, sessions: service(ctx, 'sessions'), remote, remoteSession,
-        uiSession: service(ctx, 'uiSession'), getSettings: () => service(ctx, 'remote.settings'),
+        modern,
+        sessions: service(ctx, 'sessions'),
+        remote,
+        remoteSession,
+        uiSession: service(ctx, 'uiSession'),
+        getRemoteSession: () => remoteSession || service(ctx, 'remote.session'),
+        getUiSession: () => service(ctx, 'uiSession'),
+        getSessionStatus: readSessionStatus,
+        getSettings: () => service(ctx, 'remote.settings'),
     });
     if (!api?.subscribeActivity && !(api?.events?.host && api?.events?.mux)) return;
     ctx.effect(() => {

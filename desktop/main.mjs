@@ -109,10 +109,24 @@ function clearSelection() {
   selected = false;
   if (petWindow && !petWindow.isDestroyed()) petWindow.setFocusable(false);
 }
+function applyVisibility(visible) {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  if (visible) {
+    petWindow.showInactive();
+    startPointerPoll();
+    command({ type: 'sync-hit-regions' });
+    nativePointer(true);
+  } else {
+    stopPointerPoll();
+    petWindow.hide();
+    hitRegions = [];
+    clearSelection();
+    dragState = null;
+  }
+}
 async function setVisible(visible) {
   await storage.save({ pet: { visible } });
-  if (visible) { petWindow.showInactive(); startPointerPoll(); nativePointer(true); }
-  else { stopPointerPoll(); petWindow.hide(); hitRegions = []; clearSelection(); dragState = null; }
+  applyVisibility(visible);
   publish();
 }
 async function home() { await setVisible(true); command({ type: 'home' }); }
@@ -128,6 +142,7 @@ async function setDisplay(id, cursor, offset = {}) {
       y: Math.max(35, Math.min(display.workArea.height - 35, cursor.y - display.workArea.y - (offset.offsetY || 0))),
       width: display.workArea.width, height: display.workArea.height });
   } else command({ type: 'home' });
+  command({ type: 'sync-hit-regions' });
   publish();
 }
 function contextMenu() {
@@ -246,14 +261,13 @@ async function setup() {
   protectWindow(petWindow);
   petWindow.on('close', (event) => { if (!quitting) { event.preventDefault(); setVisible(false).catch(nativeError); } });
   petWindow.once('ready-to-show', () => {
-    if (storage.getConfig().pet.visible) { petWindow.showInactive(); startPointerPoll(); }
+    if (storage.getConfig().pet.visible) applyVisibility(true);
   });
 
   handle('bootstrap', snapshot);
   handle('save-config', async (patch) => {
     const config = await storage.save(patch);
-    if (config.pet.visible) { petWindow.showInactive(); startPointerPoll(); nativePointer(true); }
-    else { stopPointerPoll(); petWindow.hide(); hitRegions = []; clearSelection(); dragState = null; }
+    applyVisibility(config.pet.visible);
     publish(); return snapshot();
   });
   handle('connect', async (source) => {

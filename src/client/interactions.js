@@ -64,9 +64,7 @@ export function useInteractions(deps) {
         stopInertia,
         store,
         tPet,
-        react,
     } = deps;
-    var { useEffect } = react;
 
     // ============================================================================
     // 点击 vs 拖拽的区分

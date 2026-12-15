@@ -25,10 +25,12 @@ const api = {
   },
 };
 window.desktop.onSnapshot((next) => {
+  const wasVisible = !!snapshot?.config?.pet?.visible;
   snapshot = next;
   configStore.set(runtime.mergeConfig({ ...next.config.pet, scope: 'any', meter: false }));
   runtime.setCustomAnims(next.actions);
   customStore.set({ actions: next.actions, display: '' });
+  if (!wasVisible && next.config.pet.visible) syncHitRegions(true);
   const activityKey = JSON.stringify([next.activity.source, next.activity.intent, next.config.pet.intents]);
   if (activityKey !== lastActivityKey) {
     lastActivityKey = activityKey;
@@ -41,19 +43,28 @@ createRoot(document.getElementById('root')).render(
 
 // Keep native hit regions in step with the original component's animation/drag.
 let lastGeometry = '', lastAt = 0, dragging = false;
+function syncHitRegions(force = false) {
+  const hit = document.querySelector('.wp-hit');
+  const root = document.querySelector('.wp-root');
+  const selected = !!root?.classList.contains('wp-selected');
+  const rect = hit?.getBoundingClientRect();
+  const data = { selected, regions: rect ? [{ x: rect.x, y: rect.y, width: rect.width, height: rect.height }] : [] };
+  const serialized = JSON.stringify(data);
+  if (force || serialized !== lastGeometry) { lastGeometry = serialized; window.desktop.hitRegions(data); }
+}
 function regions(at) {
   if (at - lastAt >= 40) {
     lastAt = at;
-    const hit = document.querySelector('.wp-hit');
-    const root = document.querySelector('.wp-root');
-    const selected = !!root?.classList.contains('wp-selected');
-    const rect = hit?.getBoundingClientRect();
-    const data = { selected, regions: rect ? [{ x: rect.x, y: rect.y, width: rect.width, height: rect.height }] : [] };
-    const serialized = JSON.stringify(data);
-    if (serialized !== lastGeometry) { lastGeometry = serialized; window.desktop.hitRegions(data); }
+    syncHitRegions(false);
   }
   requestAnimationFrame(regions);
 }
+window.desktop.onCommand((command) => {
+  if (command?.type === 'sync-hit-regions') syncHitRegions(true);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) syncHitRegions(true);
+});
 requestAnimationFrame(regions);
 document.addEventListener('pointerdown', (event) => {
   if (event.button !== 0 || !event.target.closest('.wp-hit')) return;

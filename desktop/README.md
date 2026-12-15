@@ -1,54 +1,94 @@
-# WhalePet Windows 桌宠
+<div align="center">
 
-基于 [luweiyabo/dsh-whale-pet](https://github.com/luweiyabo/dsh-whale-pet) 的独立桌面适配，由 [78percent](https://github.com/78percent/dsh-whale-pet-desktop) 维护。原播放器、角色和动画来自上游，桌面版增加 Windows 窗口及多工具状态接入。
+<img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/assets/plugin-logo.png" width="180" alt="WhalePet Desktop Logo">
 
-## 启动
+# WhalePet Desktop
 
-从 [Releases](https://github.com/78percent/dsh-whale-pet-desktop/releases) 下载 `WhalePet-版本号.exe`，双击启动。首次显示设置；以后右键宠物或双击托盘图标打开设置。无需另装 Node.js 或 Python。
+让大肥鱼住进 Windows 桌面：感知 Codex、Claude Code 与 DeepSeek Harness 工作状态，不打开浏览器也能陪你写代码。
 
-- 拖拽移动；跨显示器拖拽在松手时转移，也可从右键菜单选择显示器。
-- 单击回应，双击特殊动作。空白区域穿透鼠标。
-- 右键 → 选择目的地，再点击一次；Esc 取消。
-- 托盘重新显示、回家和退出。“动作”页管理动作池、工作状态映射和自定义透明 WebM/MP4。
-- 升级前从托盘退出旧版，再打开新版；设置与自定义动作会保留。
+[![GitHub Release](https://img.shields.io/github/v/release/78percent/dsh-whale-pet-desktop?style=flat-square&logo=github&label=release)](https://github.com/78percent/dsh-whale-pet-desktop/releases)
+[![GitHub Downloads](https://img.shields.io/github/downloads/78percent/dsh-whale-pet-desktop/total?style=flat-square&logo=github&label=downloads)](https://github.com/78percent/dsh-whale-pet-desktop/releases)
+[![GitHub Stars](https://img.shields.io/github/stars/78percent/dsh-whale-pet-desktop?style=flat-square&logo=github)](https://github.com/78percent/dsh-whale-pet-desktop/stargazers)
+[![GitHub Issues](https://img.shields.io/github/issues/78percent/dsh-whale-pet-desktop?style=flat-square&logo=github)](https://github.com/78percent/dsh-whale-pet-desktop/issues)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows&logoColor=white)](#支持范围)
+[![Electron](https://img.shields.io/badge/Electron-Desktop-47848F?style=flat-square&logo=electron&logoColor=white)](#从源码构建)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](../LICENSE)
+[![Upstream](https://img.shields.io/badge/Upstream-dsh--whale--pet-2f81f7?style=flat-square)](https://github.com/luweiyabo/dsh-whale-pet)
 
-## Codex 桌面端与 CLI
+[动作预览](#动作预览) · [支持范围](#支持范围) · [快速上手](#快速上手) · [接入 AI 工具](#接入-ai-工具) · [从源码构建](#从源码构建) · [许可与版权](#许可与版权)
 
-设置 → 连接 → **Codex 桌面端 / CLI → 一键配置**。
+</div>
 
-程序自动寻找当前电脑上的 Codex，合并用户级 Hooks，备份配置，然后通过 Codex 自带接口授权本桌宠的具体钩子。点击配置即代表允许这一接入；不会关闭 Codex 全局信任检查，也不会启动模型任务或重启现有会话。
+本桌面端基于 [luweiyabo/dsh-whale-pet](https://github.com/luweiyabo/dsh-whale-pet) 适配，由社区独立维护（非官方预览版，与 DSH Desktop 不同）。角色素材、95 个透明动画与核心播放逻辑来自上游，桌面版负责 Windows 透明置顶窗口、系统托盘以及多工具状态接入。
 
-完成后显示“已配置并授权”。新开会话加载配置即可。首次没有找到安装位置时，点击 **选择 codex.exe…**，选择 Codex 安装中的原生程序；不选择桌宠 exe 或 npm 的 .cmd 文件。也可以更新 Codex 后再次点击“一键配置”。
+## 动作预览
 
-支持常见桌面安装、PATH 中的原生 CLI 和 npm 安装。不需要为桌宠单独安装 Node.js。较旧的 Codex 只识别部分事件，界面会显示数量；只使用基础事件也能显示开始和结束。
+内置上游全部 **16 个分类、95 个透明动画**，悬停可看动作名（[查看完整 95 个动作展示](https://github.com/luweiyabo/dsh-whale-pet#动作展示)）：
 
-桌面端与 CLI 共用同一用户配置时合并显示为 Codex；只监听本机执行的会话。如果终端单独设置了 `CODEX_HOME`，请从同一环境启动桌宠。全局 Hooks 开关或组织策略禁用时，需先在 Codex 中调整。移除接入只删除桌宠自己的钩子，历史信任记录不影响其他钩子的校验。
+<div align="center">
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/idle/breathing.gif" width="150" alt="待机呼吸休闲" title="待机呼吸休闲">
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/work/coding.gif" width="150" alt="写代码" title="写代码">
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/work/deep_thought.gif" width="150" alt="深度思考碎碎念" title="深度思考碎碎念">
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/work/taking_notes.gif" width="150" alt="轻快记录文字" title="轻快记录文字">
+  <br>
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/clicks/happy_hop.gif" width="150" alt="开心跃动" title="开心跃动">
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/clicks/shy_surprise.gif" width="150" alt="害羞惊讶" title="害羞惊讶">
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/clicks/tsundere_pout.gif" width="150" alt="傲娇生气" title="傲娇生气">
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/clicks/cheerful_wave.gif" width="150" alt="元气挥手" title="元气挥手">
+  <br>
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/moves/floating_steps.gif" width="150" alt="原地漂浮踏步" title="原地漂浮踏步">
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/moves/crab_walk.gif" width="150" alt="螃蟹走路" title="螃蟹走路">
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/moves/target_point_run.gif" width="150" alt="预备姿势奔跑" title="预备姿势奔跑">
+  <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/drag/dragged_in_midair.gif" width="150" alt="被鼠标拖拽悬空反馈" title="被鼠标拖拽悬空反馈">
+</div>
 
-## Claude Code
+## 支持范围
 
-设置 → 连接 → **Claude Code → 一键配置**。合并用户级 `.claude/settings.json`，保留其他设置并备份。新开 Claude Code 会话加载配置。
+| 项目 | 说明 |
+|---|---|
+| 系统 | Windows 10 / 11（x64） |
+| Codex | 桌面端与 CLI（一键配置用户级 Hooks） |
+| Claude Code | 一键配置用户级 Hooks（建议 v2.1.295+） |
+| DeepSeek Harness | 通过桥接插件接入 **Web profile（`--profile web`）**，区别于 DSH Desktop 的 `desktop` profile；兼容声明覆盖 `0.1.x` / `0.2.x` / `0.3.0-rc.1` |
 
-建议使用最新版本，至少 v2.1.295。若终端单独设置了 `CLAUDE_CONFIG_DIR`，请从同一环境启动桌宠。发送脚本使用 Windows 自带 PowerShell，不依赖 Git Bash；它不批准或拒绝工具调用，也不向模型注入内容。
+## 快速上手
 
-## DeepSeek Harness
+1. 从 [Releases](https://github.com/78percent/dsh-whale-pet-desktop/releases) 下载 `WhalePet-<版本号>.exe`，双击即可运行（无需安装 Node.js 或 Python）。安装包目前未签名，可通过 Release 页的 SHA256 核对文件。
+2. 首次启动会打开设置页；之后**右键点大肥鱼**或**双击托盘图标**都能随时打开设置。
+3. 升级时先从托盘退出旧版再运行新版，设置和自定义动画会自动保留。
 
-设置 → 连接 → **导出桥接插件**，选择目录。安装命令自动复制到剪贴板，在 DSH 终端执行，再按 DSH 提示重新加载插件。
+### 常用操作
+- **拖动与切屏**：按住大肥鱼随意拖，拖到另一块屏幕松手自动切换，也可在右键菜单里选择显示器。
+- **互动**：单击回应、双击播特殊动作，透明空白区域自动鼠标穿透。
+- **指路**：右键 → **选择目的地** → 点击桌面任意位置（`Esc` 取消）。
+- **自定义动画**：在设置 → **动作** 页管理动作池、状态映射，或导入透明背景 WebM / MP4。
+
+## 接入 AI 工具
+
+状态监听仅在本机 `127.0.0.1` 完成，只传输状态与会话标识，不读取或上传提示词、代码和模型回复。
+
+### Codex（桌面端 / CLI）
+打开 **设置 → 连接 → Codex → 一键配置**，程序会自动查找本机 Codex、备份原配置并完成钩子配置，新开会话即可生效。若未自动找到路径，点击 **选择 codex.exe…** 手动指定原生 `codex.exe`；自定义了 `CODEX_HOME` 时，在同一环境下启动桌宠即可。
+
+### Claude Code
+打开 **设置 → 连接 → Claude Code → 一键配置**，程序会备份并合并 `.claude/settings.json`，新开会话即可生效。自定义了 `CLAUDE_CONFIG_DIR` 时，在同一环境下启动桌宠即可。
+
+### DeepSeek Harness（Web profile）
+打开 **设置 → 连接 → 导出桥接插件**，选择导出目录后安装命令会自动复制到剪贴板，在 DSH 终端执行：
 
 ```powershell
 dsh plugin --profile web add "你的导出目录/whale-pet-dsh-bridge"
 ```
 
-保持 DSH 服务和至少一个本机 localhost/回环地址的 Web 页面连接。关闭所有 DSH 页面后，该来源断开，其他来源继续工作。
+注意这里使用的是 `--profile web`（Web profile），不是 DSH Desktop 的 `desktop` profile。安装后重启该 profile，保持至少一个本机 `localhost` / `127.0.0.1` 的 DSH 页面连接即可。
 
-## 状态与数据
+## 数据目录
 
-等待处理和明确错误优先，其次显示最近活跃任务。一个任务结束不会清除其他正在工作的任务。“已配置”只代表配置就绪；收到真实事件后才显示工作状态。长时间无法确认的状态显示“未知”，不把超时当作完成。
-
-数据位于 `%APPDATA%\WhalePetDesktop`；`hook-backups` 保存修改前的配置。只发送状态及会话/工具标识，不发送提示词、命令参数或回复正文，无额外模型调用。接收端仅监听本机回环地址。请勿分享 `connection.json` 或备份里的个人配置。
+配置、自定义动画和配置备份保存在 `%APPDATA%\WhalePetDesktop`（其中的 `connection.json` 包含本机通信 token，不要分享给他人）。
 
 ## 从源码构建
 
-需要 Windows x64、Node.js 24 和 npm，在仓库的 `desktop/` 目录执行：
+需要 Windows x64 与 Node.js 24+，在 `desktop/` 目录执行：
 
 ```powershell
 npm ci --ignore-scripts --no-audit --no-fund
@@ -57,10 +97,12 @@ node node_modules/esbuild/install.js
 npm run package
 ```
 
-输出到仓库 `release/`。构建仅编译和打包，不运行测试。
+产物输出到仓库根目录的 `release/`。
 
-## 边界与许可
+## 许可与版权
 
-预览版未运行自动化测试、模拟事件或端到端联动验收。支持普通桌面与应用窗口上方显示；独占全屏、锁屏和系统安全桌面不在覆盖范围。exe 未签名。
+- **源代码**：上游项目与桌面端代码均采用 MIT License，见 [LICENSE](../LICENSE)。
+- **动画素材**：遵循上游非商用素材许可，见 [ASSET-LICENSE.md](../ASSET-LICENSE.md) 与 [THIRD_PARTY_ASSETS.md](../THIRD_PARTY_ASSETS.md)。
+- **第三方组件**：内置 Electron、React 等开源声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
-原项目和桌面适配源代码采用 MIT；多数动画有单独的非商用限制。包内保留原版权及第三方说明；详情见仓库 LICENSE、THIRD_PARTY_ASSETS.md 和 THIRD_PARTY_NOTICES.md。
+以上文件均随安装包打包在 `resources/notices/` 目录中。
