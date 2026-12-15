@@ -1,7 +1,7 @@
 {
   "name": "whale-pet-desktop",
   "productName": "WhalePet",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Windows whale companion for Codex, Claude Code and DeepSeek Harness",
   "author": "78percent; based on luweiyabo/dsh-whale-pet",
   "homepage": "https://github.com/78percent/dsh-whale-pet-desktop",
