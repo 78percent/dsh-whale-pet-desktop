@@ -8,6 +8,7 @@ const BRIDGE_TIMEOUT = 45_000;
 const ERROR_DISPLAY = 5_000;
 const MIN_DISPLAY = 1_200;
 const MAX_SESSIONS = 128;
+const MAX_CLOSED_TURNS = 32;
 
 function identifier(value) {
   return typeof value === 'string' && value.length > 0 && value.length <= 512 ? value : undefined;
@@ -48,7 +49,24 @@ export function createActivityStore() {
     return turn;
   }
 
+  function pruneTurns(session, now) {
+    if (session.turns.size <= 1) return;
+    let closedCount = 0;
+    for (const [k, t] of session.turns) {
+      if (!t.closed || t.errorUntil > now) continue;
+      if (now - t.closedAt > UNKNOWN_AFTER) session.turns.delete(k);
+      else closedCount++;
+    }
+    if (closedCount > MAX_CLOSED_TURNS) {
+      const closed = [...session.turns.entries()]
+        .filter(([, t]) => t.closed && t.errorUntil <= now)
+        .sort((a, b) => a[1].closedAt - b[1].closedAt);
+      for (let i = 0; i < closed.length - MAX_CLOSED_TURNS; i++) session.turns.delete(closed[i][0]);
+    }
+  }
+
   function sessionRow(session, now) {
+    pruneTurns(session, now);
     const disconnected = session.source === 'dsh' &&
       (!bridge.lastSeen || bridge.endedAt >= bridge.lastSeen || now - bridge.lastSeen > BRIDGE_TIMEOUT);
     const turns = [...session.turns.values()];

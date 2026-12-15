@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { runtime, React, intentLabels, sourceLabels } from './host.jsx';
 
 const initial = await window.desktop.bootstrap();
+runtime.setCustomAnims(initial.actions);
 const categories = { idle: '待机', turn: '转身', clicks: '点击', drag: '拖拽', moves: '移动', daily: '日常', work: '工作', festivals: '节日', food: '美食', fun: '趣味', games: '游戏', music: '音乐', magic: '魔术', memes: '梗图', special: '鲸鱼', weather: '天气', custom: '自定义' };
 const mappings = { working: '处理中', coding: '写代码 / 执行工具', reading: '阅读', researching: '检索', thinking: '处理请求', waitingUser: '等待操作', listening: '收到任务', error: '错误' };
 const statusLabels = { connected: '已收到事件', online: '已收到事件', active: '工作中', working: '工作中', idle: '空闲', waiting: '等待你处理', error: '发生错误', disconnected: '已断开', offline: '未连接', unknown: '状态未知', ended: '已结束', stopped: '已结束', interrupted: '已中断' };
@@ -19,10 +20,25 @@ function App() {
   const [preview, setPreview] = useState('breathing');
   const [sizeDraft, setSizeDraft] = useState(initial.config.pet.size || 462);
   const sizeEditing = useRef(false);
+  const sizeDraftRef = useRef(sizeDraft);
+  sizeDraftRef.current = sizeDraft;
   useEffect(() => window.desktop.onSnapshot(setState), []);
+  useEffect(() => { runtime.setCustomAnims(state.actions); }, [state.actions]);
   useEffect(() => { if (!sizeEditing.current) setSizeDraft(state.config.pet.size || 462); }, [state.config.pet.size]);
+  useEffect(() => {
+    const commitSize = () => {
+      if (!sizeEditing.current) return;
+      sizeEditing.current = false;
+      window.desktop.saveConfig({ pet: { size: sizeDraftRef.current } }).then(setState).catch((err) => setError(err.message || String(err)));
+    };
+    window.addEventListener('pointerup', commitSize);
+    window.addEventListener('pointercancel', commitSize);
+    return () => {
+      window.removeEventListener('pointerup', commitSize);
+      window.removeEventListener('pointercancel', commitSize);
+    };
+  }, []);
   const config = runtime.mergeConfig(state.config.pet);
-  runtime.setCustomAnims(state.actions);
   const actions = [...runtime.ANIMS, ...state.actions.map((a) => ({ ...a, nameZh: a.id.replace(/^custom:/, ''), category: 'custom' }))];
   const selectedAction = actions.find((a) => a.id === preview) || actions[0];
   const filtered = actions.filter((a) => (category === 'all' || a.category === category)
@@ -64,7 +80,7 @@ function App() {
       <div className="form-section">
         <label className="field"><span>大小 <output>{sizeDraft}</output></span><input type="range" min="200" max="800" step="10" value={sizeDraft}
           onPointerDown={() => { sizeEditing.current = true; }} onChange={(e) => setSizeDraft(Number(e.target.value))}
-          onPointerUp={(e) => { sizeEditing.current = false; save({ size: Number(e.target.value) }); }} onKeyUp={(e) => save({ size: Number(e.target.value) })} /></label>
+          onKeyUp={(e) => save({ size: Number(e.target.value) })} /></label>
         <label className="field"><span>活跃程度</span><select value={Object.entries(runtime.ACTIVITY_PRESETS).find(([, p]) => p.moveProb === config.behavior.moveProb && p.actProb === config.behavior.actProb)?.[0] || 'balanced'}
           onChange={(e) => save({ behavior: runtime.ACTIVITY_PRESETS[e.target.value] })}><option value="quiet">安静</option><option value="balanced">均衡</option><option value="lively">活泼</option></select></label>
         <label className="field"><span>显示器</span><select value={state.displayId} onChange={(e) => run('display', async () => setState(await window.desktop.setDisplay(Number(e.target.value))))}>
@@ -105,7 +121,7 @@ function App() {
           {state.connections[source]?.hasInstalledHooks && <button disabled={!!busy} onClick={() => run(`${source}-remove`, async () => {
             setState(await window.desktop.disconnect(source)); setNotice(`${label} 接入配置已移除。`);
           })}>移除</button>}</div></div>
-        {state.connections[source]?.enabled || state.connections[source]?.message !== '未接入'
+        {state.connections[source]?.enabled || (state.connections[source]?.message && state.connections[source].message !== '未接入')
           ? <p className="connection-note">{state.connections[source]?.message}</p>
           : <p className="connection-note">{source === 'codex' ? '点击后配置并授权桌宠 Hooks，仅发送本机工作状态。' : '点击后写入当前用户配置，保留已有设置。'}</p>}
         {source === 'codex' && (state.connections[source]?.enabled || state.connections[source]?.canChooseExecutable) && <button className="text-button" disabled={!!busy}

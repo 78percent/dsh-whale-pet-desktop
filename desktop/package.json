@@ -12,6 +12,8 @@
   "main": "main.mjs",
   "scripts": {
     "build": "node build.mjs",
+    "check": "node --check main.mjs && node --check server.mjs && node --check state.mjs && node --check storage.mjs && node --check preload.cjs && node --check integrations/hooks.mjs && node --check integrations/codex.mjs && node --check dsh-bridge/lib/index.js",
+    "test": "node --test test/*.test.mjs",
     "start": "electron .",
     "package": "npm run build && electron-builder --win portable --x64"
   },

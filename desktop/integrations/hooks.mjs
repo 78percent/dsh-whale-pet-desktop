@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir, copyFile, rename, unlink, realpath } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, copyFile, rename, unlink, realpath, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -40,11 +40,8 @@ function parseConfig(raw, file) {
 }
 
 /** Only explicit setup actions write settings or grant scoped hook trust. No model sessions are started. */
-export function createHookManager({ dataDir, resourceDir, endpoint, token }) {
+export function createHookManager({ dataDir, resourceDir }) {
   if (!path.isAbsolute(dataDir) || !path.isAbsolute(resourceDir)) throw new Error('Hooks 需要绝对资源路径');
-  // The receiver owns connection.json. Credentials must never enter command lines or hook definitions.
-  void endpoint;
-  void token;
   const sender = path.join(dataDir, 'integrations', 'send-event.ps1');
   const connectionFile = path.join(dataDir, 'connection.json');
   const ownershipFile = path.join(dataDir, 'hook-ownership.json');
@@ -82,10 +79,14 @@ export function createHookManager({ dataDir, resourceDir, endpoint, token }) {
     } catch { throw new Error('桌宠 Hooks 所有权记录损坏，请保留现有配置后重新接入'); }
   }
 
+  const canonicalDefaults = Object.fromEntries(
+    Object.keys(EVENTS).map(source => [source, new Set(EVENTS[source].map(event => canonical(definition(source, event))))])
+  );
+
   function owned(source, handler, registry) {
-    const known = [definition(source), ...EVENTS[source].map(event => definition(source, event)),
-      ...(Array.isArray(registry[source]) ? registry[source] : [])];
-    return known.some(item => canonical(item) === canonical(handler));
+    const key = canonical(handler);
+    if (canonicalDefaults[source]?.has(key)) return true;
+    return Array.isArray(registry[source]) && registry[source].some(item => canonical(item) === key);
   }
 
   async function sourceStatus(source, registry) {
@@ -125,7 +126,18 @@ export function createHookManager({ dataDir, resourceDir, endpoint, token }) {
       if (expected !== undefined && await readOptional(file) !== expected) {
         throw new Error('配置在接入时发生变化，已停止写入；请重新连接');
       }
-      await rename(temp, file);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await rename(temp, file);
+          break;
+        } catch (error) {
+          if ((error.code === 'EPERM' || error.code === 'EBUSY') && attempt < 3) {
+            await new Promise(resolve => setTimeout(resolve, 40 * (attempt + 1)));
+            continue;
+          }
+          throw error;
+        }
+      }
     } finally { await unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
   }
 
@@ -208,6 +220,12 @@ export function createHookManager({ dataDir, resourceDir, endpoint, token }) {
       await mkdir(backupDir, { recursive: true });
       await writeFile(path.join(backupDir, `${source}-${Date.now()}-${randomUUID()}.json`), before,
         { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      const backups = (await readdir(backupDir))
+        .filter(name => name.startsWith(`${source}-`) && name.endsWith('.json'))
+        .sort();
+      for (const stale of backups.slice(0, Math.max(0, backups.length - 20))) {
+        await unlink(path.join(backupDir, stale)).catch(() => {});
+      }
     }
     await atomicWrite(configPath, after, before);
     return finishSetup();

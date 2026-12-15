@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { readFile, writeFile, stat, cp, access } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
+import { createReadStream, rmSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { createStorage } from './storage.mjs';
 import { createReceiver } from './server.mjs';
@@ -20,7 +20,7 @@ if (!lock) app.quit();
 
 let petWindow, settingsWindow, tray, storage, activity, hooks, receiver;
 let actionList = [], connections = {}, hitRegions = [], selected = false, dragState = null, menuOpen = false;
-let ignoreMouse = true, pollTimer = null, publishTimer, quitting = false;
+let ignoreMouse = true, pollTimer = null, publishTimer, quitting = false, lastTrayVisible = null;
 let lastCursorX = NaN, lastCursorY = NaN;
 const assets = app.isPackaged ? path.join(process.resourcesPath, 'assets') : path.join(root, '../assets');
 const bridgeDir = app.isPackaged ? path.join(process.resourcesPath, 'dsh-bridge') : path.join(root, 'dsh-bridge');
@@ -165,8 +165,11 @@ function updateTray() {
   if (!tray || tray.isDestroyed()) return;
   const active = activity.snapshot();
   tray.setToolTip(active.sourceLabel ? `鲸鱼桌宠 · ${active.sourceLabel}` : '鲸鱼桌宠');
+  const visible = storage.getConfig().pet.visible;
+  if (visible === lastTrayVisible) return;
+  lastTrayVisible = visible;
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: storage.getConfig().pet.visible ? '隐藏桌宠' : '显示桌宠', click: () => setVisible(!storage.getConfig().pet.visible).catch(nativeError) },
+    { label: visible ? '隐藏桌宠' : '显示桌宠', click: () => setVisible(!visible).catch(nativeError) },
     { label: '回家', click: () => home().catch(nativeError) },
     { label: '设置与连接', click: showSettings },
     { type: 'separator' },
@@ -199,11 +202,16 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 async function serveFile(request, file) {
   const info = await stat(file);
   if (!info.isFile()) return new Response(null, { status: 404 });
-  let start = 0, end = info.size - 1, status = 200;
   const headers = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Accept-Ranges': 'bytes' };
   // Client injects runtime <style> elements (src/client/styles.js), so inline styles remain permitted.
   if (path.extname(file) === '.html') headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'";
   const range = request.headers.get('range');
+  if (info.size === 0) {
+    if (range) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */0' } });
+    headers['Content-Length'] = '0';
+    return new Response(null, { status: 200, headers });
+  }
+  let start = 0, end = info.size - 1, status = 200;
   if (range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range);
     if (!match || (!match[1] && !match[2])) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${info.size}` } });
@@ -233,7 +241,12 @@ async function registerProtocol() {
       else if (pathname === '/assets/logo.png') file = path.join(assets, 'plugin-logo.png');
       else file = resolveInside(path.join(root, 'dist'), pathname.slice(1));
       return await serveFile(request, file);
-    } catch { return new Response('File unavailable', { status: 404 }); }
+    } catch (error) {
+      if (error instanceof URIError || error?.message === 'Invalid path') return new Response('Invalid path', { status: 400 });
+      if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return new Response('File unavailable', { status: 404 });
+      console.error('whalepet protocol error:', error);
+      return new Response('Internal error', { status: 500 });
+    }
   });
 }
 
@@ -245,7 +258,7 @@ async function setup() {
   const token = randomBytes(32).toString('hex');
   receiver = await createReceiver({ token, onEvent: (event) => activity.ingest(event) });
   await writeFile(path.join(dataDir, 'connection.json'), JSON.stringify({ endpoint: receiver.endpoint, token }), 'utf8');
-  hooks = createHookManager({ dataDir, resourceDir: path.join(root, 'integrations'), endpoint: receiver.endpoint, token });
+  hooks = createHookManager({ dataDir, resourceDir: path.join(root, 'integrations') });
   try { connections = await hooks.status(); }
   catch (error) { connections = { codex: { enabled: false, message: error.message }, claude: { enabled: false, message: error.message } }; }
   activity.onChange(schedulePublish);
@@ -363,5 +376,6 @@ app.on('window-all-closed', () => {});
 app.on('before-quit', () => {
   quitting = true; stopPointerPoll(); clearTimeout(publishTimer);
   receiver?.close(); activity?.close(); tray?.destroy();
+  try { rmSync(path.join(dataDir, 'connection.json'), { force: true }); } catch { /* ignore */ }
 });
 if (lock) app.whenReady().then(setup).catch((error) => { nativeError(error); app.quit(); });

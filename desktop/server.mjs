@@ -20,13 +20,13 @@ export async function createReceiver({ token, onEvent }) {
       }
       const event = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if (!['codex', 'claude', 'dsh'].includes(event.source) || typeof event.sessionId !== 'string'
-        || !event.sessionId || event.sessionId.length > 300 || typeof event.kind !== 'string') {
+        || !event.sessionId || event.sessionId.length > 512 || typeof event.kind !== 'string') {
         response.writeHead(400).end(); return;
       }
       // Only the narrow event contract crosses into the store.
       const safe = {};
       for (const key of ['source', 'client', 'sessionId', 'turnId', 'toolId', 'eventId', 'kind', 'intent'])
-        if (typeof event[key] === 'string') safe[key] = event[key].slice(0, 300);
+        if (typeof event[key] === 'string') safe[key] = event[key].slice(0, 512);
       for (const key of ['at', 'pid']) if (Number.isFinite(event[key])) safe[key] = event[key];
       onEvent(safe);
       response.writeHead(204).end();

@@ -30,7 +30,10 @@ window.desktop.onSnapshot((next) => {
   configStore.set(runtime.mergeConfig({ ...next.config.pet, scope: 'any', meter: false }));
   runtime.setCustomAnims(next.actions);
   customStore.set({ actions: next.actions, display: '' });
-  if (!wasVisible && next.config.pet.visible) syncHitRegions(true);
+  if (!wasVisible && next.config.pet.visible) {
+    syncHitRegions(true);
+    ensureRegionLoop();
+  }
   const activityKey = JSON.stringify([next.activity.source, next.activity.intent, next.config.pet.intents]);
   if (activityKey !== lastActivityKey) {
     lastActivityKey = activityKey;
@@ -42,7 +45,7 @@ createRoot(document.getElementById('root')).render(
 );
 
 // Keep native hit regions in step with the original component's animation/drag.
-let lastGeometry = '', lastAt = 0, dragging = false;
+let lastGeometry = '', lastAt = 0, dragging = false, rafId = 0;
 function syncHitRegions(force = false) {
   const hit = document.querySelector('.wp-hit');
   const root = document.querySelector('.wp-root');
@@ -53,22 +56,37 @@ function syncHitRegions(force = false) {
   if (force || serialized !== lastGeometry) { lastGeometry = serialized; window.desktop.hitRegions(data); }
 }
 function regions(at) {
+  rafId = 0;
+  if (document.hidden || !snapshot?.config?.pet?.visible) return;
   if (at - lastAt >= 40) {
     lastAt = at;
     syncHitRegions(false);
   }
-  requestAnimationFrame(regions);
+  rafId = requestAnimationFrame(regions);
+}
+function ensureRegionLoop() {
+  if (!rafId && !document.hidden && snapshot?.config?.pet?.visible) {
+    rafId = requestAnimationFrame(regions);
+  }
 }
 window.desktop.onCommand((command) => {
-  if (command?.type === 'sync-hit-regions') syncHitRegions(true);
+  if (command?.type === 'sync-hit-regions') {
+    syncHitRegions(true);
+    ensureRegionLoop();
+  }
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) syncHitRegions(true);
+  if (!document.hidden) {
+    syncHitRegions(true);
+    ensureRegionLoop();
+  }
 });
-requestAnimationFrame(regions);
+ensureRegionLoop();
 document.addEventListener('pointerdown', (event) => {
   if (event.button !== 0 || !event.target.closest('.wp-hit')) return;
-  const rect = document.querySelector('.wp-root').getBoundingClientRect();
+  const rootEl = document.querySelector('.wp-root');
+  if (!rootEl) return;
+  const rect = rootEl.getBoundingClientRect();
   dragging = true;
   window.desktop.drag({ active: true, offsetX: event.clientX - rect.x - rect.width / 2,
     offsetY: event.clientY - rect.y - rect.height / 2 });

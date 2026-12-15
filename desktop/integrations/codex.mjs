@@ -122,7 +122,7 @@ async function withCodex(executable, cwd, operation) {
     });
   }
   try {
-    await rpc('initialize', { clientInfo: { name: 'whalepet_setup', version: '0.1.1' }, capabilities: { experimentalApi: true } });
+    await rpc('initialize', { clientInfo: { name: 'whalepet_setup', version: '0.1.2' }, capabilities: { experimentalApi: true } });
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'initialized' })}\n`);
     return await operation(rpc);
   } finally {
@@ -130,7 +130,7 @@ async function withCodex(executable, cwd, operation) {
     lines.close();
     child.stdin.end();
     // Only this short-lived configuration process is closed; active Codex sessions are untouched.
-    if (child.exitCode === null) await new Promise(resolve => {
+    if (child.pid && child.exitCode === null && !child.killed) await new Promise(resolve => {
       const closeTimer = setTimeout(() => { child.kill(); resolve(); }, 1000);
       child.once('exit', () => { clearTimeout(closeTimer); resolve(); });
     });

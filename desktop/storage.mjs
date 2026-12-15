@@ -1,6 +1,10 @@
 import { mkdir, readFile, writeFile, rename, readdir, stat, copyFile, unlink } from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 export async function createStorage(dataDir) {
   const actionsDir = path.join(dataDir, 'actions');
@@ -18,38 +22,53 @@ export async function createStorage(dataDir) {
     firstRun = true;
   }
   let writeQueue = Promise.resolve();
-  function save(patch) {
+  function applyPatch(base, patch) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('无效设置');
-    const next = { ...config, pet: { ...config.pet } };
+    const next = { ...base, pet: { ...base.pet } };
     if ('displayId' in patch) {
       if (patch.displayId !== null && !Number.isInteger(patch.displayId)) throw new Error('无效显示器');
       next.displayId = patch.displayId;
     }
-    if (patch.pet) {
+    if (patch.pet && typeof patch.pet === 'object' && !Array.isArray(patch.pet)) {
       const p = patch.pet;
       for (const k of ['visible', 'fx', 'bubbles']) if (typeof p[k] === 'boolean') next.pet[k] = p[k];
       if (Number.isFinite(p.size)) next.pet.size = Math.min(800, Math.max(200, Math.round(p.size)));
       if (['bottom-left', 'bottom-right', 'top-left', 'top-right'].includes(p.position)) next.pet.position = p.position;
-      if (p.behavior && typeof p.behavior === 'object') {
+      if (p.behavior && typeof p.behavior === 'object' && !Array.isArray(p.behavior)) {
         next.pet.behavior = { ...next.pet.behavior };
-        for (const [k, v] of Object.entries(p.behavior)) if (Number.isFinite(v) && v >= 0 && v <= 60000)
-          next.pet.behavior[k] = v;
+        for (const [k, v] of Object.entries(p.behavior)) {
+          if (!UNSAFE_KEYS.has(k) && Number.isFinite(v) && v >= 0 && v <= 60000) next.pet.behavior[k] = v;
+        }
       }
-      for (const group of ['pools', 'intents']) if (p[group] && typeof p[group] === 'object') {
+      for (const group of ['pools', 'intents']) if (p[group] && typeof p[group] === 'object' && !Array.isArray(p[group])) {
         next.pet[group] = { ...next.pet[group] };
-        for (const [k, v] of Object.entries(p[group])) if (Array.isArray(v))
-          next.pet[group][k] = [...new Set(v.filter((id) => typeof id === 'string' && id.length <= 180))].slice(0, 250);
+        for (const [k, v] of Object.entries(p[group])) {
+          if (!UNSAFE_KEYS.has(k) && Array.isArray(v)) {
+            next.pet[group][k] = [...new Set(v.filter((id) => typeof id === 'string' && id.length <= 180))].slice(0, 250);
+          }
+        }
       }
     }
-    config = next;
-    const text = JSON.stringify(next, null, 2);
+    return next;
+  }
+  function save(patch) {
+    // Validate synchronously so invalid patches reject immediately before queuing.
+    applyPatch(config, patch);
     const pending = writeQueue.then(async () => {
+      const next = applyPatch(config, patch);
+      const text = JSON.stringify(next, null, 2);
       const temp = `${configPath}.${randomUUID()}.tmp`;
-      await writeFile(temp, text, 'utf8');
-      await rename(temp, configPath);
+      try {
+        await writeFile(temp, text, 'utf8');
+        await rename(temp, configPath);
+      } finally {
+        await unlink(temp).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+      }
+      config = next;
+      return config;
     });
     writeQueue = pending.catch(() => {});
-    return pending.then(() => config);
+    return pending;
   }
   async function actions() {
     const list = [];
@@ -62,7 +81,9 @@ export async function createStorage(dataDir) {
     return list.sort((a, b) => a.id.localeCompare(b.id));
   }
   async function importFiles(files) {
-    let bytes = (await actions()).reduce((sum, a) => sum + a.size, 0);
+    const existing = await actions();
+    let bytes = existing.reduce((sum, a) => sum + a.size, 0);
+    const usedStems = new Set(existing.map((a) => a.id.slice('custom:'.length).toLowerCase()));
     const added = [];
     for (const file of files) {
       const ext = path.extname(file).toLowerCase();
@@ -71,17 +92,25 @@ export async function createStorage(dataDir) {
       if (info.size > 64 * 1024 * 1024) throw new Error('每个动作文件最大 64 MB');
       if (bytes + info.size > 512 * 1024 * 1024) throw new Error('自定义动作总容量最多 512 MB');
       const rawName = path.basename(file, path.extname(file));
-      const cleanName = rawName.replace(/[\x00-\x1f/\\"*?:<>|%#]+/g, '-').replace(/^\.+/, '').slice(0, 130).trim();
-      const name = !cleanName || cleanName === '.' || cleanName === '..' || cleanName.startsWith('.upload-')
+      const cleanName = rawName
+        .replace(/[\x00-\x1f/\\"*?:<>|%#]+/g, '-')
+        .replace(/^\.+/, '')
+        .slice(0, 130)
+        .trim()
+        .replace(/[. ]+$/g, '');
+      let name = !cleanName || cleanName === '.' || cleanName === '..' || cleanName.startsWith('.upload-') || WINDOWS_RESERVED.test(cleanName)
         ? `action-${randomUUID().slice(0, 6)}`
         : cleanName;
+      if (usedStems.has(name.toLowerCase())) name = `${name}-${randomUUID().slice(0, 6)}`;
       let dest = path.join(actionsDir, `${name}${ext}`);
-      try { await copyFile(file, dest, 1); }
+      try { await copyFile(file, dest, fsConstants.COPYFILE_EXCL); }
       catch (error) {
         if (error.code !== 'EEXIST') throw error;
-        dest = path.join(actionsDir, `${name}-${randomUUID().slice(0, 6)}${ext}`);
-        await copyFile(file, dest, 1);
+        name = `${name}-${randomUUID().slice(0, 6)}`;
+        dest = path.join(actionsDir, `${name}${ext}`);
+        await copyFile(file, dest, fsConstants.COPYFILE_EXCL);
       }
+      usedStems.add(name.toLowerCase());
       bytes += info.size; added.push(path.basename(dest));
     }
     return added;

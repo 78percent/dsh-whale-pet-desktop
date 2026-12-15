@@ -49,3 +49,7 @@ jobs:
       # 与 prepublishOnly 调用同一个脚本，避免 CI 与本地/发布检查漂移。
       - name: 全部质量门禁
         run: npm run verify
+
+      - name: Desktop 语法检查与单元测试
+        working-directory: desktop
+        run: npm run check && npm test
