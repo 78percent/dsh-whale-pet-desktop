@@ -99,7 +99,7 @@ node node_modules/esbuild/install.js
 npm run package
 ```
 
-产物输出到仓库根目录的 `release/`。
+产物输出到 `desktop/release/`。
 
 ## 许可与版权
 

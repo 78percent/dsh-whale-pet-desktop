@@ -30,7 +30,7 @@
     "productName": "WhalePet",
     "asar": true,
     "electronDist": "node_modules/electron/dist",
-    "directories": { "output": "../release", "buildResources": "build" },
+    "directories": { "output": "release", "buildResources": "build" },
     "files": ["*.mjs", "preload.cjs", "integrations/**/*", "dist/**/*", "package.json", "README.md", "!build.mjs"],
     "extraResources": [
       {"from": "../assets", "to": "assets", "filter": ["thumb/**/*", "plugin-logo.png"]},

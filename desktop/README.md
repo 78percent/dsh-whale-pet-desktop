@@ -12,7 +12,7 @@
 [![GitHub Issues](https://img.shields.io/github/issues/78percent/dsh-whale-pet-desktop?style=flat-square&logo=github)](https://github.com/78percent/dsh-whale-pet-desktop/issues)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows&logoColor=white)](#支持范围)
 [![Electron](https://img.shields.io/badge/Electron-Desktop-47848F?style=flat-square&logo=electron&logoColor=white)](#从源码构建)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](./LICENSE)
 [![Upstream](https://img.shields.io/badge/Upstream-dsh--whale--pet-2f81f7?style=flat-square)](https://github.com/luweiyabo/dsh-whale-pet)
 
 [动作预览](#动作预览) · [支持范围](#支持范围) · [快速上手](#快速上手) · [接入 AI 工具](#接入-ai-工具) · [从源码构建](#从源码构建) · [许可与版权](#许可与版权)
@@ -99,7 +99,7 @@ node node_modules/esbuild/install.js
 npm run package
 ```
 
-产物输出到仓库根目录的 `release/`。
+产物输出到 `desktop/release/`。
 
 ## 许可与版权
 

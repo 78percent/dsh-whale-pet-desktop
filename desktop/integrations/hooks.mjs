@@ -1,4 +1,5 @@
 import { readFile, writeFile, mkdir, copyFile, rename, unlink, realpath, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -13,6 +14,14 @@ const EVENTS = {
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const psLiteral = value => `'${value.replaceAll("'", "''")}'`;
+function resolvePowerShell() {
+  if (process.platform === 'win32') {
+    const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
+    const full = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    if (existsSync(full)) return full;
+  }
+  return 'powershell.exe';
+}
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (isObject(value)) return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
@@ -56,16 +65,18 @@ export function createHookManager({ dataDir, resourceDir }) {
     // asynchronous and uses tool IDs to tolerate begin/end delivery races.
     const async = !['SessionStart', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop',
       'Stop', 'Interrupt', 'SessionEnd'].includes(event);
+    const psExe = resolvePowerShell();
     const commonArgs = ['-NoLogo', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
       '-ExecutionPolicy', 'Bypass', '-File', sender, '-Source', source, '-ConnectionFile', connectionFile];
     if (source === 'claude') {
-      return { type: 'command', command: 'powershell.exe', args: commonArgs, timeout: 2, async, onFailure: 'continue' };
+      return { type: 'command', command: psExe, args: commonArgs, timeout: 2, async, onFailure: 'continue' };
     }
     // EncodedCommand quotes a literal script path independently of the parent shell.
     // Its payload contains only local paths and a source name, never an endpoint token.
     const invocation = `& ${psLiteral(sender)} -Source ${psLiteral(source)} -ConnectionFile ${psLiteral(connectionFile)}`;
     const encoded = Buffer.from(invocation, 'utf16le').toString('base64');
-    const command = `powershell.exe -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand ${encoded}`;
+    const psCmd = /\s/.test(psExe) ? `"${psExe}"` : psExe;
+    const command = `${psCmd} -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand ${encoded}`;
     return { type: 'command', command, commandWindows: command, timeout: 2, async };
   }
 

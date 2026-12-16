@@ -54,8 +54,8 @@ export async function buildDesktop(desktopRoot = root) {
   header.writeUInt16LE(1, 10); header.writeUInt16LE(32, 12);
   header.writeUInt32LE(png.length, 14); header.writeUInt32LE(22, 18);
   await writeFile(path.join(desktopRoot, 'build/icon.ico'), Buffer.concat([header, png]));
-  await mkdir(path.join(desktopRoot, '../release'), { recursive: true });
-  await copyFile(path.join(desktopRoot, 'README.md'), path.join(desktopRoot, '../release/使用说明.md'));
+  await mkdir(path.join(desktopRoot, 'release'), { recursive: true });
+  await copyFile(path.join(desktopRoot, 'README.md'), path.join(desktopRoot, 'release/使用说明.md'));
   console.log('Built desktop renderer (via overlay patch), DSH bridge and application icon.');
 }
 
