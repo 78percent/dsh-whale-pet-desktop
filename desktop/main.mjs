@@ -252,8 +252,6 @@ async function setup() {
   await writeFile(path.join(dataDir, 'connection.json'), JSON.stringify({ endpoint: receiver.endpoint, token }), 'utf8');
   ownsConnectionFile = true;
   hooks = createHookManager({ dataDir, resourceDir: path.join(root, 'integrations') });
-  try { connections = await hooks.status(); }
-  catch (error) { connections = { codex: { enabled: false, message: error.message }, claude: { enabled: false, message: error.message } }; }
   activity.onChange(schedulePublish);
   await registerProtocol();
 
@@ -381,7 +379,8 @@ async function setup() {
     }
   });
   await petWindow.loadURL('whalepet://app/pet.html');
-  if (storage.firstRun) showSettings();
+  void refreshConnections();
+  if (storage.firstRun) setTimeout(() => { if (!quitting) showSettings(); }, 350);
 }
 
 app.on('second-instance', () => { if (storage) { home().catch(nativeError); showSettings(); } });

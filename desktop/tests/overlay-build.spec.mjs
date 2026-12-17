@@ -16,6 +16,7 @@ test('overlay: client.patch applies cleanly to unmodified upstream src/client an
 
     assert.match(whalePet, /api\.desktopCommands/);
     assert.match(whalePet, /command\.type === 'deselect'/);
+    assert.ok(whalePet.indexOf('useFxRuntime(') < whalePet.indexOf('useMotionRuntime('), 'useFxRuntime must initialize before useMotionRuntime');
     assert.match(interactions, /api\.desktopContextMenu/);
     assert.match(behaviorChain, /api\.desktopMode/);
   } finally {

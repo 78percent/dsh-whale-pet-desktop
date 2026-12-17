@@ -14,7 +14,9 @@ export function createHitRegionController({
   onFocus,
   onPointerRefresh,
   retryIntervalMs = 80,
-  maxRetryAttempts = 25,
+  slowRetryIntervalMs = 250,
+  fastRetryAttempts = 25,
+  maxRetryAttempts = 45,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
 } = {}) {
@@ -56,13 +58,14 @@ export function createHitRegionController({
       stopRetry();
       return;
     }
+    const delay = retryAttempts < fastRetryAttempts ? retryIntervalMs : slowRetryIntervalMs;
     retryTimer = setTimer(() => {
       retryTimer = null;
       if (!visible || pendingNonce !== nonce) return;
       retryAttempts += 1;
       onSendSync?.(nonce);
       scheduleNextRetry(nonce);
-    }, retryIntervalMs);
+    }, delay);
   }
 
   function requestSync() {

@@ -375,7 +375,7 @@ index 4358a06..7b0a5dd 100644
              return () => {
                  stop();
                  unsub();
-@@ -1394,10 +1417,18 @@ export function createWhalePet(deps) {
+@@ -1394,10 +1417,42 @@ export function createWhalePet(deps) {
                  )
                      return;
                  if (moveToRef.current) moveToRef.current(e.clientX, e.clientY);
@@ -393,9 +393,66 @@ index 4358a06..7b0a5dd 100644
 +                window.removeEventListener('keydown', onEscape);
 +            };
 +        }, [selected, api]);
++
++        // ---- 交互动效（倾斜/拖拽形变/弹跳）在 fx-runtime.js ----
++        // 必须在 useMotionRuntime 之前初始化，否则传入的 fxBounce/fxCoast/fxSettle 为 undefined
++        var fxRuntime = useFxRuntime({
++            COAST_STRETCH_MAX,
++            breatheRef,
++            cfgRef,
++            dragRef,
++            fxRef,
++            hideRef,
++            inertiaRef,
++            prefersReducedMotion,
++            rootRef,
++            react,
++        });
++        var {
++            fxCfgOn,
++            fxAnimRef,
++            fxStopTilt,
++            fxDragTransform,
++            fxDragReset,
++            fxPop,
++            fxSettle,
++            fxBounce,
++            fxCoast,
++        } = fxRuntime;
  
          // ---- 位移/惯性在 motion-runtime.js ----
          var motionRuntime = useMotionRuntime({
+@@ -1472,30 +1527,6 @@ export function createWhalePet(deps) {
+             moveToRef,
+         } = motionRuntime;
+ 
+-        // ---- 交互动效（倾斜/拖拽形变/弹跳）在 fx-runtime.js ----
+-        var fxRuntime = useFxRuntime({
+-            COAST_STRETCH_MAX,
+-            breatheRef,
+-            cfgRef,
+-            dragRef,
+-            fxRef,
+-            hideRef,
+-            inertiaRef,
+-            prefersReducedMotion,
+-            rootRef,
+-            react,
+-        });
+-        var {
+-            fxCfgOn,
+-            fxAnimRef,
+-            fxStopTilt,
+-            fxDragTransform,
+-            fxDragReset,
+-            fxPop,
+-            fxSettle,
+-            fxBounce,
+-            fxCoast,
+-        } = fxRuntime;
+-
+         // ---- 指针交互（点击/拖拽/右键菜单动作）在 interactions.js ----
+         var interactions = useInteractions({
 @@ -1507,6 +1538,7 @@ export function createWhalePet(deps) {
              GREET_ANIM,
              IDLE,
