@@ -17,6 +17,7 @@ export function createHitRegionController({
   slowRetryIntervalMs = 250,
   fastRetryAttempts = 25,
   maxRetryAttempts = 45,
+  hitMargin = 0,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
 } = {}) {
@@ -143,7 +144,7 @@ export function createHitRegionController({
     }
     const x = cursor.x - bounds.x;
     const y = cursor.y - bounds.y;
-    const onPet = hitRegions.some((r) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height);
+    const onPet = hitRegions.some((r) => x >= r.x - hitMargin && y >= r.y - hitMargin && x < r.x + r.width + hitMargin && y < r.y + r.height + hitMargin);
     const nextIgnore = !(onPet || selected || dragState || menuOpen);
     setIgnore(nextIgnore);
     return nextIgnore;

@@ -2,8 +2,8 @@ import { app, BrowserWindow, Menu, Tray, nativeImage, screen, ipcMain, protocol,
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { readFile, writeFile, stat, cp, access } from 'node:fs/promises';
-import { createReadStream, rmSync } from 'node:fs';
+import { readFile, writeFile, appendFile, stat, cp, access } from 'node:fs/promises';
+import { createReadStream, rmSync, existsSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { createStorage } from './storage.mjs';
 import { createReceiver } from './server.mjs';
@@ -86,7 +86,7 @@ function startPointerPoll() {
   if (pollTimer || quitting) return;
   lastCursorX = NaN;
   lastCursorY = NaN;
-  pollTimer = setInterval(() => nativePointer(false), 40);
+  pollTimer = setInterval(() => nativePointer(false), 16);
 }
 function stopPointerPoll() {
   if (!pollTimer) return;
@@ -248,7 +248,30 @@ async function setup() {
   actionList = await storage.actions();
   activity = createActivityStore();
   const token = randomBytes(32).toString('hex');
-  receiver = await createReceiver({ token, onEvent: (event) => activity.ingest(event) });
+  const debugLogPath = path.join(dataDir, 'events-debug.log');
+  const debugMarkerPath = path.join(dataDir, 'debug-events.enabled');
+  const debugLogEnabled = () => process.env.WHALEPET_DEBUG_LOG === '1' || existsSync(debugMarkerPath);
+  function logDebugEvent(event) {
+    if (!debugLogEnabled()) return;
+    const entry = {
+      at: new Date().toISOString(),
+      source: event.source,
+      client: event.client,
+      sessionId: typeof event.sessionId === 'string' ? event.sessionId.slice(-12) : '',
+      turnId: event.turnId,
+      toolId: event.toolId,
+      kind: event.kind,
+      intent: event.intent,
+    };
+    appendFile(debugLogPath, `${JSON.stringify(entry)}\n`, 'utf8').catch(() => {});
+  }
+  receiver = await createReceiver({
+    token,
+    onEvent: (event) => {
+      logDebugEvent(event);
+      activity.ingest(event);
+    },
+  });
   await writeFile(path.join(dataDir, 'connection.json'), JSON.stringify({ endpoint: receiver.endpoint, token }), 'utf8');
   ownsConnectionFile = true;
   hooks = createHookManager({ dataDir, resourceDir: path.join(root, 'integrations') });
@@ -261,6 +284,7 @@ async function setup() {
     webPreferences: { preload: path.join(root, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
   });
   hitController = createHitRegionController({
+    hitMargin: 12,
     onSendSync: (nonce) => command({ type: 'sync-hit-regions', nonce }),
     onSendDeselect: () => command({ type: 'deselect' }),
     onSetIgnore: (value) => {
@@ -353,6 +377,9 @@ async function setup() {
     hitController.onHitRegions(data, { windowVisible: Boolean(petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) });
   });
   listen('drag', async (data) => {
+    if (debugLogEnabled()) {
+      appendFile(debugLogPath, `${JSON.stringify({ at: new Date().toISOString(), source: 'desktop', kind: 'drag', active: data?.active === true })}\n`, 'utf8').catch(() => {});
+    }
     if (data?.active === true) {
       hitController.setDrag({ offsetX: Number.isFinite(data.offsetX) ? data.offsetX : 0, offsetY: Number.isFinite(data.offsetY) ? data.offsetY : 0 });
     } else {

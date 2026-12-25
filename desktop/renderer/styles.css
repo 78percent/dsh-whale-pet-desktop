@@ -9,7 +9,8 @@
 body { margin: 0; font-size: 14px; line-height: 1.5; }
 .pet-page, .pet-page #root { background: transparent; width: 100vw; height: 100vh; overflow: hidden; }
 .pet-page { user-select: none; }
-.pet-page .wp-bubble { box-shadow: 0 3px 14px #1d385526; }
+.pet-page .wp-bubble { box-shadow: none; background: transparent; }
+.pet-page .wp-bubbleCloud { filter: drop-shadow(0 3px 8px rgba(29, 56, 85, 0.16)); }
 .settings-page { background: #f8fafc; }
 button, input, select { font: inherit; color: inherit; }
 button, select, input[type=checkbox], input[type=range], summary { cursor: pointer; }

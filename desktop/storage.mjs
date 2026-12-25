@@ -34,6 +34,7 @@ export async function createStorage(dataDir) {
       for (const k of ['visible', 'fx', 'bubbles']) if (typeof p[k] === 'boolean') next.pet[k] = p[k];
       if (Number.isFinite(p.size)) next.pet.size = Math.min(800, Math.max(200, Math.round(p.size)));
       if (['bottom-left', 'bottom-right', 'top-left', 'top-right'].includes(p.position)) next.pet.position = p.position;
+      if (['compact', 'balanced', 'quiet'].includes(p.hookTempo)) next.pet.hookTempo = p.hookTempo;
       if (p.behavior && typeof p.behavior === 'object' && !Array.isArray(p.behavior)) {
         next.pet.behavior = { ...next.pet.behavior };
         for (const [k, v] of Object.entries(p.behavior)) {

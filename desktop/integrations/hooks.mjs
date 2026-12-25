@@ -61,15 +61,15 @@ export function createHookManager({ dataDir, resourceDir }) {
   let mutation = Promise.resolve();
 
   function definition(source, event) {
-    // Lifecycle boundaries must arrive in order. Per-tool observation stays
-    // asynchronous and uses tool IDs to tolerate begin/end delivery races.
-    const async = !['SessionStart', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop',
-      'Stop', 'Interrupt', 'SessionEnd'].includes(event);
+    // Only SessionEnd runs synchronously so process exit does not drop the final marker.
+    // All other observer hooks run asynchronously so PowerShell startup never stalls the agent.
+    const async = event !== 'SessionEnd';
     const psExe = resolvePowerShell();
     const commonArgs = ['-NoLogo', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
       '-ExecutionPolicy', 'Bypass', '-File', sender, '-Source', source, '-ConnectionFile', connectionFile];
+    const timeout = 10;
     if (source === 'claude') {
-      return { type: 'command', command: psExe, args: commonArgs, timeout: 2, async, onFailure: 'continue' };
+      return { type: 'command', command: psExe, args: commonArgs, timeout, async, onFailure: 'continue' };
     }
     // EncodedCommand quotes a literal script path independently of the parent shell.
     // Its payload contains only local paths and a source name, never an endpoint token.
@@ -77,7 +77,7 @@ export function createHookManager({ dataDir, resourceDir }) {
     const encoded = Buffer.from(invocation, 'utf16le').toString('base64');
     const psCmd = /\s/.test(psExe) ? `"${psExe}"` : psExe;
     const command = `${psCmd} -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand ${encoded}`;
-    return { type: 'command', command, commandWindows: command, timeout: 2, async };
+    return { type: 'command', command, commandWindows: command, timeout, async };
   }
 
   async function ownership() {

@@ -204,7 +204,7 @@ export function createActivityStore() {
         if (victimKey) sessions.delete(victimKey);
       }
       session = { source: event.source, id: sessionId, client: event.client, lastSeen: at,
-        endedAt: 0, unknown: false, turns: new Map(), lastError: 0 };
+        endedAt: 0, lastDoneAt: 0, unknown: false, turns: new Map(), lastError: 0 };
       sessions.set(key, session);
     }
     if (session.endedAt) {
@@ -233,6 +233,10 @@ export function createActivityStore() {
     }
     if (event.kind === 'snapshot' && at < turn.snapshotAt) return false;
     if (!['tool_end', 'error', 'done', 'interrupt'].includes(event.kind) && at < turn.lastSeen && event.kind !== 'tool_start') return false;
+    // Ignore late-arriving async activity events stamped at or before a completed turn.
+    if (['model_start', 'model_end', 'tool_start', 'tool_end'].includes(event.kind) && session.lastDoneAt && at <= session.lastDoneAt) {
+      return false;
+    }
     const fresh = at >= turn.lastSeen;
     turn.lastSeen = Math.max(turn.lastSeen, at);
     session.unknown = false;
@@ -286,6 +290,7 @@ export function createActivityStore() {
         break;
       case 'done':
       case 'interrupt':
+        session.lastDoneAt = Math.max(session.lastDoneAt || 0, at);
         turn.active = false; turn.closed = true; turn.closedAt = at; turn.waits.clear(); turn.tools.clear(); turn.finishedTools.clear();
         break;
     }

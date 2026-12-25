@@ -18,6 +18,7 @@ const api = {
     const activity = snapshot.activity;
     return `${activity.sourceLabel || sourceLabels[activity.source] || ''} · ${intentLabels[activity.intent] || '处理中'}`;
   },
+  desktopHookTempo: () => snapshot?.config?.pet?.hookTempo || 'balanced',
   desktopCommands: (fn) => window.desktop.onCommand(fn),
   desktopContextMenu: () => window.desktop.contextMenu(),
   settings: {
@@ -31,7 +32,7 @@ createRoot(rootContainer).render(
 );
 
 // Keep native hit regions in step with the original component's animation/drag.
-let lastGeometry = '', lastAt = 0, dragging = false, rafId = 0;
+let lastGeometry = '', lastAt = 0, lastForceAt = 0, dragging = false, rafId = 0;
 let pendingSyncNonce = null, pendingSyncTimer = null, pendingSyncTries = 0;
 
 function readHitSnapshot(nonce = null) {
@@ -99,7 +100,10 @@ function regions(at) {
   if (!snapshot?.config?.pet?.visible) return;
   if (at - lastAt >= 40) {
     lastAt = at;
-    syncHitRegions(false, pendingSyncNonce);
+    // Periodically force-resync hit regions so main process cannot drift stale or empty.
+    const force = at - lastForceAt >= 1000;
+    if (force) lastForceAt = at;
+    syncHitRegions(force, pendingSyncNonce);
   }
   rafId = requestAnimationFrame(regions);
 }
@@ -122,6 +126,9 @@ domObserver.observe(rootContainer, { childList: true, subtree: true });
 
 window.desktop.onSnapshot((next) => {
   const wasVisible = !!snapshot?.config?.pet?.visible;
+  const layoutChanged = snapshot?.displayId !== next.displayId
+    || snapshot?.config?.pet?.size !== next.config?.pet?.size
+    || snapshot?.config?.pet?.position !== next.config?.pet?.position;
   snapshot = next;
   configStore.set(runtime.mergeConfig({ ...next.config.pet, scope: 'any', meter: false }));
   runtime.setCustomAnims(next.actions);
@@ -129,7 +136,7 @@ window.desktop.onSnapshot((next) => {
   if (!next.config.pet.visible) {
     clearPendingSync();
     lastGeometry = '';
-  } else if (!wasVisible) {
+  } else if (!wasVisible || layoutChanged) {
     lastGeometry = '';
     scheduleRecoverySync(pendingSyncNonce);
     ensureRegionLoop();

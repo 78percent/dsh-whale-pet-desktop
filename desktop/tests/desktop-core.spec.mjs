@@ -14,12 +14,15 @@ test('storage: filters prototype pollution keys, sanitizes Windows names, and av
   try {
     const storage = await createStorage(dir);
     assert.equal(storage.firstRun, true);
-    const malicious = JSON.parse('{"pet":{"pools":{"__proto__":["evil"],"acts":["coding"]},"behavior":{"__proto__":1,"idleProb":0.4}}}');
+    const malicious = JSON.parse('{"pet":{"hookTempo":"compact","pools":{"__proto__":["evil"],"acts":["coding"]},"behavior":{"__proto__":1,"idleProb":0.4}}}');
     const saved = await storage.save(malicious);
     assert.equal(Object.getPrototypeOf(saved.pet.pools), Object.prototype);
     assert.equal(Object.getPrototypeOf(saved.pet.behavior), Object.prototype);
+    assert.equal(saved.pet.hookTempo, 'compact');
     assert.deepEqual(saved.pet.pools.acts, ['coding']);
     assert.equal(saved.pet.behavior.idleProb, 0.4);
+    const ignored = await storage.save({ pet: { hookTempo: 'invalid' } });
+    assert.equal(ignored.pet.hookTempo, 'compact');
 
     // Import same-stem .webm and .mp4 -> distinct IDs
     const srcDir = await mkdtemp(path.join(os.tmpdir(), 'whalepet-src-'));
@@ -95,6 +98,23 @@ test('state: prunes old closed turns without losing active or error state', () =
   }
 });
 
+test('state: ignores late async tool/model events stamped before turn done', () => {
+  const store = createActivityStore();
+  try {
+    const now = Date.now();
+    store.ingest({ source: 'codex', sessionId: 's-late', kind: 'prompt', intent: 'WORKING', at: now - 5000 });
+    store.ingest({ source: 'codex', sessionId: 's-late', kind: 'done', at: now - 1000 });
+    // Late async events arriving after Stop must not pull session back into working.
+    assert.equal(store.ingest({ source: 'codex', sessionId: 's-late', kind: 'model_end', at: now - 1500 }), false);
+    assert.equal(store.ingest({ source: 'codex', sessionId: 's-late', kind: 'tool_end', toolId: 't-late', at: now - 1200 }), false);
+    const snap = store.snapshot();
+    assert.equal(snap.intent, 'IDLE');
+    assert.equal(snap.sessions[0].status, 'idle');
+  } finally {
+    store.close();
+  }
+});
+
 test('hooks: enables and cleanly disables Claude hooks while preserving user hooks', async () => {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'whalepet-hooks-'));
   const prevClaudeDir = process.env.CLAUDE_CONFIG_DIR;
@@ -118,6 +138,9 @@ test('hooks: enables and cleanly disables Claude hooks while preserving user hoo
     assert.equal(enabled.enabled, true);
     assert.equal(enabled.ready, true);
 
+    const installed = JSON.parse(await readFile(settingsPath, 'utf8'));
+    assert.equal(installed.hooks.SessionStart[0].hooks[0].timeout, 10);
+
     const disabled = await hooks.disable('claude');
     assert.equal(disabled.enabled, false);
     assert.equal(disabled.hasInstalledHooks, false);
@@ -130,6 +153,42 @@ test('hooks: enables and cleanly disables Claude hooks while preserving user hoo
   } finally {
     if (prevClaudeDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
     else process.env.CLAUDE_CONFIG_DIR = prevClaudeDir;
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('send-event.ps1: decodes UTF-8 stdin with non-ASCII Windows paths without codepage corruption', { skip: process.platform !== 'win32' }, async () => {
+  const { spawn } = await import('node:child_process');
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'whalepet-utf8-'));
+  const received = [];
+  const token = 'utf8-test-token';
+  const receiver = await createReceiver({ token, onEvent: (e) => received.push(e) });
+  try {
+    const connFile = path.join(tempRoot, 'connection.json');
+    await writeFile(connFile, JSON.stringify({ endpoint: receiver.endpoint, token }), 'utf8');
+    const sender = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../integrations/send-event.ps1');
+    const payload = {
+      session_id: 'utf8-session-1',
+      hook_event_name: 'SessionStart',
+      cwd: 'C:\\Users\\Lenovo.刘志轩\\项目\\测试目录',
+      transcript_path: 'C:\\Users\\Lenovo.刘志轩\\.claude\\projects\\日本語\\1.jsonl',
+    };
+    const exitCode = await new Promise((resolve, reject) => {
+      const child = spawn('powershell.exe', [
+        '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-File', sender, '-Source', 'claude', '-ConnectionFile', connFile,
+      ], { stdio: ['pipe', 'pipe', 'pipe'] });
+      child.on('error', reject);
+      child.on('close', resolve);
+      child.stdin.end(Buffer.from(JSON.stringify(payload), 'utf8'));
+    });
+    assert.equal(exitCode, 0);
+    assert.equal(received.length, 1);
+    assert.equal(received[0].source, 'claude');
+    assert.equal(received[0].sessionId, 'utf8-session-1');
+    assert.equal(received[0].kind, 'session_start');
+  } finally {
+    receiver.close();
     await rm(tempRoot, { recursive: true, force: true });
   }
 });

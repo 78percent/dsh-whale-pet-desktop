@@ -83,6 +83,8 @@ function App() {
           onKeyUp={(e) => save({ size: Number(e.target.value) })} /></label>
         <label className="field"><span>活跃程度</span><select value={Object.entries(runtime.ACTIVITY_PRESETS).find(([, p]) => p.moveProb === config.behavior.moveProb && p.actProb === config.behavior.actProb)?.[0] || 'balanced'}
           onChange={(e) => save({ behavior: runtime.ACTIVITY_PRESETS[e.target.value] })}><option value="quiet">安静</option><option value="balanced">均衡</option><option value="lively">活泼</option></select></label>
+        <label className="field"><span>任务动作节奏</span><select value={state.config.pet.hookTempo || 'balanced'}
+          onChange={(e) => save({ hookTempo: e.target.value })}><option value="compact">紧凑（停 1–3s）</option><option value="balanced">均衡（停 3–8s）</option><option value="quiet">安静（停 10–20s）</option></select></label>
         <label className="field"><span>显示器</span><select value={state.displayId} onChange={(e) => run('display', async () => setState(await window.desktop.setDisplay(Number(e.target.value))))}>
           {state.displays.map((d) => <option key={d.id} value={d.id}>{d.label}{d.primary ? '（主屏）' : ''}</option>)}</select></label>
         <label className="field"><span>默认位置</span><select value={config.position} onChange={(e) => save({ position: e.target.value })}>

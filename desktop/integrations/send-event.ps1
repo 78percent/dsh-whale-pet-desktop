@@ -30,13 +30,18 @@ function Get-ToolIntent([string]$ToolName) {
 
 try {
     if (-not $Source -or -not $ConnectionFile -or -not [System.IO.File]::Exists($ConnectionFile)) { exit 0 }
-    $connection = [System.IO.File]::ReadAllText($ConnectionFile) | ConvertFrom-Json
+    $connection = [System.IO.File]::ReadAllText($ConnectionFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
     $address = [Uri]$connection.endpoint
     if ($address.Scheme -ne 'http' -or $address.Host -ne '127.0.0.1' -or
         $address.AbsolutePath -ne '/events' -or $address.UserInfo -or $address.Query -or
         -not ($connection.token -is [string]) -or -not $connection.token) { exit 0 }
 
-    $payload = [Console]::In.ReadToEnd() | ConvertFrom-Json
+    # Always decode stdin as UTF-8 instead of the host OEM code page (e.g. CP936/GBK),
+    # where multibyte characters immediately before '\' in JSON paths can swallow the escape.
+    $stdinReader = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8, $true)
+    try { $rawPayload = $stdinReader.ReadToEnd() } finally { $stdinReader.Dispose() }
+    if (-not $rawPayload) { exit 0 }
+    $payload = $rawPayload | ConvertFrom-Json
     $sessionId = Get-Id $payload.session_id
     if (-not $sessionId) { exit 0 }
     $agentId = Get-Id $payload.agent_id
