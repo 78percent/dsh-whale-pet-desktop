@@ -9,6 +9,7 @@
 - Patched files (in temporary build directory only):
   - `src/client/behavior-chain.js`
   - `src/client/interactions.js`
+  - `src/client/player.js`
   - `src/client/whale-pet.js`
 
 ## Syncing with Upstream Updates

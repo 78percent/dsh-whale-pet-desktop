@@ -120,6 +120,134 @@ index 9be4c00..b6c3ebc 100644
          // 钳制在视口内（菜单约 210×210：回家/刷新余额/设置/隐藏，近 2 分钟有提示时多一项）
          var x = Math.min(e.clientX, window.innerWidth - 210);
          var y = Math.min(e.clientY, window.innerHeight - 210);
+diff --git a/src/client/player.js b/src/client/player.js
+--- a/src/client/player.js
++++ b/src/client/player.js
+@@ -68,14 +68,22 @@ export function createPlayer({
+         var frontRef = useRef(0); // 当前显示：0=A, 1=B
+         var pendingRef = useRef(null); // 加载中的 {anim, once, gen}
+         var genRef = useRef(0); // 切换代数
++        var releaseTimerRef = useRef(null);
++        var clearReleaseTimer = () => {
++            if (releaseTimerRef.current !== null) {
++                clearTimeout(releaseTimerRef.current);
++                releaseTimerRef.current = null;
++            }
++        };
+ 
+         var play = useCallback(
+             (anim, once, onReady) => {
+                 // 同一动画还在加载中：直接跳过（避免重复加载）
+                 var pending = pendingRef.current;
+                 if (pending && pending.anim === anim && pending.once === once) return;
+                 var gen = ++genRef.current;
+                 pendingRef.current = { anim, once, gen };
++                clearReleaseTimer();
+ 
+                 // 目标 video = 当前非显示的那个（front 是 A 就用 B，反之用 A）
+                 var target = frontRef.current === 0 ? videoBRef : videoARef;
+@@ -89,6 +97,9 @@ export function createPlayer({
+                 }
+ 
+                 el.dataset.anim = anim;
++                // Keep non-zero sub-bit opacity (< 0.5/255 => 0 alpha) while preloading so Chromium
++                // uploads the GPU texture and fires requestVideoFrameCallback before we crossfade.
++                if (!el.classList.contains('is-front')) el.style.opacity = '0.001';
+                 el.src = animUrl(anim);
+                 // 变球动作直接从完整球形开始，但不裁剪、不循环，播放到自然结尾。
+                 // 复用双缓冲 video 播放其他动作前必须清掉专用处理器。
+@@ -125,38 +136,68 @@ export function createPlayer({
+                     // 交换前后台：新视频加 is-front（淡入），旧视频移除（淡出）并暂停（避免隐藏循环空转）
+                     var old = frontRef.current === 0 ? videoARef : videoBRef;
+-                    el.classList.add('is-front');
+-                    if (old.current && old.current !== el) {
+-                        old.current.classList.remove('is-front');
+-                        old.current.pause();
+-                    }
+-                    frontRef.current = frontRef.current === 0 ? 1 : 0;
+-                    pendingRef.current = null;
+-                    failedAnims.delete(anim); // 加载成功：解除失败冷却（文件恢复后立即可用）
+                     // 后台标签页（document.hidden）时不续播：外层 effect 只在状态翻转时
+                     // 暂停一次，而这里每次新动画就绪都是无条件 play()，会绕过那次暂停，
+                     // 让后台继续解码（正是该 effect 要避免的 CPU/GPU 占用）。
+                     // 拖出屏幕（hide.active）由外层 effect 的 wpPaused 标记兜住：
+                     // 元素上已有该标记时保持暂停，等恢复可见时统一续播。
+                     var stayPaused =
+                         (typeof document !== 'undefined' && document.hidden === true) ||
+                         el.dataset.wpPaused === '1';
++                    var commitSwap = () => {
++                        if (!pendingRef.current || pendingRef.current.gen !== gen) return;
++                        var oldEl = old.current;
++                        el.style.opacity = '';
++                        el.classList.add('is-front');
++                        frontRef.current = frontRef.current === 0 ? 1 : 0;
++                        pendingRef.current = null;
++                        failedAnims.delete(anim); // 加载成功：解除失败冷却（文件恢复后立即可用）
++                        if (oldEl && oldEl !== el) {
++                            // Hold oldEl for 1 paint frame after el enters so the two layers overlap seamlessly.
++                            requestAnimationFrame(() => {
++                                if (oldEl === (frontRef.current === 0 ? videoARef.current : videoBRef.current)) return;
++                                oldEl.style.opacity = '';
++                                oldEl.classList.remove('is-front');
++                                oldEl.pause();
++                            });
++                            clearReleaseTimer();
++                            releaseTimerRef.current = setTimeout(() => {
++                                releaseTimerRef.current = null;
++                                if (oldEl.classList.contains('is-front')) return;
++                                oldEl.style.opacity = '';
++                                oldEl.removeAttribute('src');
++                                oldEl.load();
++                            }, 500);
++                        }
++                        // 如果这是"计划中的移动"的动画，现在动画就绪，开始驱动位移
++                        if (onReady) onReady(el);
++                    };
+                     if (stayPaused) {
+                         // 留下标记：回前台时 resumeVideoLayers 只认这个标记，
+                         // 否则后台就绪的新前景层永远不会被续播（宠物冻在第一帧）。
+                         el.dataset.wpPaused = '1';
+                         el.pause();
++                        commitSwap();
+                     } else {
+                         el.play().catch(() => {});
++                        if (typeof el.requestVideoFrameCallback === 'function') {
++                            var swapped = false;
++                            var onFrame = () => {
++                                if (swapped) return;
++                                swapped = true;
++                                commitSwap();
++                            };
++                            el.requestVideoFrameCallback(onFrame);
++                            setTimeout(onFrame, 180);
++                        } else {
++                            commitSwap();
++                        }
+                     }
+-                    // 如果这是"计划中的移动"的动画，现在动画就绪，开始驱动位移
+-                    if (onReady) onReady(el);
+                 };
+                 el.addEventListener(readyEvent, onReadyHandler);
+                 // 资源加载失败兜底（死 id/404/瞬时断网）：loadeddata 永不触发会卡死
+                 // 行为链（pending 永久挂起）。失败时清 pending 并把该动画记入失败
+                 // 冷却（pickFrom 后续剔除，防止多个悬空自定义 id 交替失败无限循环）；
+                 // 非待机动画经 ended 链推进一次（待机失败则静默，避免断网时
+                 // IDLE→error→IDLE 无限递归）。下次任何播放调用都能恢复。
+                 var onError = () => {
+                     el.removeEventListener('error', onError);
+                     if (!pendingRef.current || pendingRef.current.gen !== gen) return;
++                    el.style.opacity = '';
+                     pendingRef.current = null;
+                     failedAnims.set(anim, Date.now());
+                     if (anim !== IDLE && endedRef.current) endedRef.current();
+@@ -175,6 +216,7 @@ export function createPlayer({
+         // 吞掉，重建的 video 拿不到 src（宠物透明）。
+         play.reset = useCallback(() => {
+             pendingRef.current = null;
++            clearReleaseTimer();
+             genRef.current += 1;
+         }, []);
+         return play;
 diff --git a/src/client/whale-pet.js b/src/client/whale-pet.js
 index 4358a06..7b0a5dd 100644
 --- a/src/client/whale-pet.js

@@ -21,7 +21,7 @@ if (!lock) app.quit();
 
 let petWindow, settingsWindow, tray, storage, activity, hooks, receiver, hitController;
 let actionList = [], connections = {};
-let pollTimer = null, publishTimer, quitting = false, lastTrayVisible = null, ownsConnectionFile = false;
+let pollTimer = null, pollIntervalMs = 0, publishTimer, quitting = false, lastTrayVisible = null, ownsConnectionFile = false;
 let lastCursorX = NaN, lastCursorY = NaN;
 const assets = app.isPackaged ? path.join(process.resourcesPath, 'assets') : path.join(root, '../assets');
 const bridgeDir = app.isPackaged ? path.join(process.resourcesPath, 'dsh-bridge') : path.join(root, 'dsh-bridge');
@@ -78,21 +78,35 @@ function nativePointer(force = false) {
   if (!hitController || !petWindow || petWindow.isDestroyed() || !petWindow.isVisible()) return;
   const cursor = screen.getCursorScreenPoint();
   const state = hitController.getState();
-  if (!force && !state.dragState && !state.menuOpen && cursor.x === lastCursorX && cursor.y === lastCursorY) return;
+  if (!force && !state.dragState && !state.menuOpen && cursor.x === lastCursorX && cursor.y === lastCursorY) {
+    adjustPointerPoll(state);
+    return;
+  }
   lastCursorX = cursor.x;
   lastCursorY = cursor.y;
   hitController.evaluatePointer(cursor, petWindow.getBounds());
+  adjustPointerPoll(hitController.getState());
+}
+function adjustPointerPoll(state) {
+  if (!pollTimer || quitting) return;
+  const wanted = (!state.ignoreMouse || state.dragState || state.menuOpen || state.selected) ? 16 : 45;
+  if (wanted === pollIntervalMs) return;
+  clearInterval(pollTimer);
+  pollIntervalMs = wanted;
+  pollTimer = setInterval(() => nativePointer(false), wanted);
 }
 function startPointerPoll() {
   if (pollTimer || quitting) return;
   lastCursorX = NaN;
   lastCursorY = NaN;
-  pollTimer = setInterval(() => nativePointer(false), 16);
+  pollIntervalMs = 45;
+  pollTimer = setInterval(() => nativePointer(false), pollIntervalMs);
 }
 function stopPointerPoll() {
   if (!pollTimer) return;
   clearInterval(pollTimer);
   pollTimer = null;
+  pollIntervalMs = 0;
 }
 async function refreshConnections() {
   try { connections = await hooks.status(); }

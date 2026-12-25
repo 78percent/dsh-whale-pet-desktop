@@ -32,7 +32,7 @@ createRoot(rootContainer).render(
 );
 
 // Keep native hit regions in step with the original component's animation/drag.
-let lastGeometry = '', lastAt = 0, lastForceAt = 0, dragging = false, rafId = 0;
+let lastGeometry = '', lastForceAt = 0, dragging = false, loopTimer = null;
 let pendingSyncNonce = null, pendingSyncTimer = null, pendingSyncTries = 0;
 
 function readHitSnapshot(nonce = null) {
@@ -95,22 +95,22 @@ function scheduleRecoverySync(nonce = null) {
   pendingSyncTimer = setTimeout(step, 50);
 }
 
-function regions(at) {
-  rafId = 0;
+function regions() {
+  loopTimer = null;
   if (!snapshot?.config?.pet?.visible) return;
-  if (at - lastAt >= 40) {
-    lastAt = at;
-    // Periodically force-resync hit regions so main process cannot drift stale or empty.
-    const force = at - lastForceAt >= 1000;
-    if (force) lastForceAt = at;
-    syncHitRegions(force, pendingSyncNonce);
-  }
-  rafId = requestAnimationFrame(regions);
+  const now = performance.now();
+  // Periodically force-resync hit regions so main process cannot drift stale or empty.
+  const force = now - lastForceAt >= 1000;
+  if (force) lastForceAt = now;
+  const changedPrev = lastGeometry;
+  syncHitRegions(force, pendingSyncNonce);
+  const fast = dragging || lastGeometry !== changedPrev;
+  loopTimer = setTimeout(regions, fast ? 36 : 110);
 }
 
 function ensureRegionLoop() {
-  if (!rafId && snapshot?.config?.pet?.visible) {
-    rafId = requestAnimationFrame(regions);
+  if (loopTimer === null && snapshot?.config?.pet?.visible) {
+    loopTimer = setTimeout(regions, dragging ? 16 : 60);
   }
 }
 
@@ -135,6 +135,7 @@ window.desktop.onSnapshot((next) => {
   customStore.set({ actions: next.actions, display: '' });
   if (!next.config.pet.visible) {
     clearPendingSync();
+    if (loopTimer !== null) { clearTimeout(loopTimer); loopTimer = null; }
     lastGeometry = '';
   } else if (!wasVisible || layoutChanged) {
     lastGeometry = '';
