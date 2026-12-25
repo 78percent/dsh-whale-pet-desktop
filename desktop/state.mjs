@@ -1,5 +1,5 @@
-const SOURCES = ['codex', 'claude', 'dsh'];
-const LABELS = { codex: 'Codex', claude: 'Claude Code', dsh: 'DeepSeek Harness' };
+const SOURCES = ['codex', 'claude', 'antigravity', 'dsh'];
+const LABELS = { codex: 'Codex', claude: 'Claude Code', antigravity: 'Antigravity', dsh: 'DeepSeek Harness' };
 const INTENTS = new Set(['IDLE', 'WORKING', 'CODING', 'READING', 'RESEARCHING', 'THINKING', 'WAITING_USER', 'ERROR', 'LISTENING']);
 const KINDS = new Set(['session_start', 'prompt', 'model_start', 'model_end', 'tool_start', 'tool_end', 'waiting', 'done', 'error', 'interrupt', 'session_end', 'heartbeat', 'snapshot']);
 const BRIDGE_SESSION = '__dsh_bridge__';

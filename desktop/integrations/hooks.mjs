@@ -5,11 +5,13 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { configureCodex, readCodexSetup } from './codex.mjs';
 
+const ANTIGRAVITY_HOOK_KEY = 'whalepet-observer';
 const EVENTS = {
   codex: ['SessionStart', 'UserPromptSubmit', 'PreModelRequest', 'PostModelRequest', 'PreToolUse',
     'PostToolUse', 'PermissionRequest', 'SubagentStart', 'SubagentStop', 'Stop', 'Interrupt', 'SessionEnd'],
   claude: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure',
     'PermissionRequest', 'Notification', 'SubagentStart', 'SubagentStop', 'Stop', 'StopFailure', 'SessionEnd'],
+  antigravity: ['SessionStart', 'PreInvocation', 'PostInvocation', 'PreToolUse', 'PostToolUse', 'Stop'],
 };
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -57,8 +59,33 @@ export function createHookManager({ dataDir, resourceDir }) {
   const configPaths = {
     codex: path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'hooks.json'),
     claude: path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json'),
+    antigravity: path.join(process.env.ANTIGRAVITY_CONFIG_DIR || path.join(os.homedir(), '.gemini', 'config'), 'hooks.json'),
   };
   let mutation = Promise.resolve();
+
+  function buildAntigravityHook() {
+    const psExe = resolvePowerShell();
+    const quote = value => `"${value.replaceAll('"', '\\"')}"`;
+    const command = `${quote(psExe)} -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ${quote(sender)} -Source antigravity -ConnectionFile ${quote(connectionFile)}`;
+    const handler = { type: 'command', command, timeout: 10 };
+    return {
+      enabled: true,
+      SessionStart: [{ ...handler }],
+      PreInvocation: [{ ...handler }],
+      PostInvocation: [{ ...handler }],
+      PreToolUse: [{ matcher: '*', hooks: [{ ...handler }] }],
+      PostToolUse: [{ matcher: '*', hooks: [{ ...handler }] }],
+      Stop: [{ ...handler }],
+    };
+  }
+
+  function parseAntigravityConfig(raw, file) {
+    let config;
+    try { config = raw === null ? {} : JSON.parse(raw.replace(/^\uFEFF/, '')); }
+    catch { throw new Error(`配置不是有效 JSON，未修改：${file}`); }
+    if (!isObject(config)) throw new Error(`Hooks 配置结构无法合并，未修改：${file}`);
+    return config;
+  }
 
   function definition(source, event) {
     // Only SessionEnd runs synchronously so process exit does not drop the final marker.
@@ -103,6 +130,16 @@ export function createHookManager({ dataDir, resourceDir }) {
   async function sourceStatus(source, registry) {
     const configPath = configPaths[source];
     try {
+      if (source === 'antigravity') {
+        const config = parseAntigravityConfig(await readOptional(configPath), configPath);
+        const entry = config[ANTIGRAVITY_HOOK_KEY];
+        const hasInstalledHooks = isObject(entry);
+        const expected = canonical(buildAntigravityHook());
+        const enabled = hasInstalledHooks && canonical(entry) === expected;
+        const message = enabled ? '已配置，新开 Antigravity 会话后生效。'
+          : hasInstalledHooks ? '接入项需要更新，可重新配置' : '未接入';
+        return { enabled, hasInstalledHooks, ready: enabled, configPath, message };
+      }
       const config = parseConfig(await readOptional(configPath), configPath);
       const installed = EVENTS[source].filter(event => (config.hooks?.[event] || [])
         .some(group => group.hooks.some(handler => owned(source, handler, registry))));
@@ -157,6 +194,35 @@ export function createHookManager({ dataDir, resourceDir }) {
     let configPath = configPaths[source];
     try { configPath = await realpath(configPath); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     const before = await readOptional(configPath);
+    if (source === 'antigravity') {
+      const config = parseAntigravityConfig(before, configPath);
+      const registry = await ownership();
+      if (enable) {
+        await mkdir(path.dirname(sender), { recursive: true });
+        await copyFile(path.join(resourceDir, 'send-event.ps1'), sender);
+        config[ANTIGRAVITY_HOOK_KEY] = buildAntigravityHook();
+      } else {
+        if (!Object.hasOwn(config, ANTIGRAVITY_HOOK_KEY)) return sourceStatus(source, registry);
+        delete config[ANTIGRAVITY_HOOK_KEY];
+      }
+      const indent = before?.match(/\n([\t ]+)"/)?.[1] || '  ';
+      const newline = before?.includes('\r\n') ? '\r\n' : '\n';
+      const after = `${JSON.stringify(config, null, indent)}\n`.replaceAll('\n', newline);
+      if (before !== null) {
+        const backupDir = path.join(dataDir, 'hook-backups');
+        await mkdir(backupDir, { recursive: true });
+        await writeFile(path.join(backupDir, `${source}-${Date.now()}-${randomUUID()}.json`), before,
+          { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+        const backups = (await readdir(backupDir))
+          .filter(name => name.startsWith(`${source}-`) && name.endsWith('.json'))
+          .sort();
+        for (const stale of backups.slice(0, Math.max(0, backups.length - 20))) {
+          await unlink(path.join(backupDir, stale)).catch(() => {});
+        }
+      }
+      await atomicWrite(configPath, after, before);
+      return sourceStatus(source, registry);
+    }
     const config = parseConfig(before, configPath);
     const registry = await ownership();
     let changed = false;

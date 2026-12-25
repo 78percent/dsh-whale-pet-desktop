@@ -19,7 +19,7 @@ export async function createReceiver({ token, onEvent }) {
         chunks.push(chunk);
       }
       const event = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if (!['codex', 'claude', 'dsh'].includes(event.source) || typeof event.sessionId !== 'string'
+      if (!['codex', 'claude', 'antigravity', 'dsh'].includes(event.source) || typeof event.sessionId !== 'string'
         || !event.sessionId || event.sessionId.length > 512 || typeof event.kind !== 'string') {
         response.writeHead(400).end(); return;
       }

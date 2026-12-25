@@ -115,7 +115,7 @@ function App() {
     </section>}
 
     {tab === 'connections' && <section className="connections">
-      {[['codex', 'Codex 桌面端 / CLI'], ['claude', 'Claude Code']].map(([source, label]) => <div className="connection" key={source}>
+      {[['codex', 'Codex 桌面端 / CLI'], ['claude', 'Claude Code'], ['antigravity', 'Antigravity']].map(([source, label]) => <div className="connection" key={source}>
         <div className="connection-line"><div><h2>{label}</h2><span className="status">{connectionText(source)}</span></div>
           <div className="inline-actions"><button className={state.connections[source]?.ready ? '' : 'primary'} disabled={!!busy} onClick={() => run(source, async () => {
             const next = await window.desktop.connect(source); setState(next);

@@ -192,3 +192,73 @@ test('send-event.ps1: decodes UTF-8 stdin with non-ASCII Windows paths without c
     await rm(tempRoot, { recursive: true, force: true });
   }
 });
+
+test('hooks & send-event.ps1: enables/disables Antigravity hooks and emits strict protojson', { skip: process.platform !== 'win32' }, async () => {
+  const { spawn } = await import('node:child_process');
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'whalepet-agy-'));
+  const prevAgyDir = process.env.ANTIGRAVITY_CONFIG_DIR;
+  const received = [];
+  const token = 'agy-test-token';
+  const receiver = await createReceiver({ token, onEvent: (e) => received.push(e) });
+  try {
+    const dataDir = path.join(tempRoot, 'data');
+    const agyDir = path.join(tempRoot, 'agy');
+    const resourceDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../integrations');
+    process.env.ANTIGRAVITY_CONFIG_DIR = agyDir;
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(dataDir, { recursive: true });
+    await mkdir(agyDir, { recursive: true });
+    await writeFile(path.join(dataDir, 'connection.json'), JSON.stringify({ endpoint: receiver.endpoint, token }), 'utf8');
+    const hooksPath = path.join(agyDir, 'hooks.json');
+    await writeFile(hooksPath, JSON.stringify({ 'user-lint': { enabled: true, Stop: [] } }, null, 2), 'utf8');
+
+    const mgr = createHookManager({ dataDir, resourceDir });
+    const enabled = await mgr.enable('antigravity');
+    assert.equal(enabled.enabled, true);
+    assert.equal(enabled.ready, true);
+
+    const installed = JSON.parse(await readFile(hooksPath, 'utf8'));
+    assert.ok(installed['user-lint']);
+    assert.ok(installed['whalepet-observer']);
+    assert.equal(installed['whalepet-observer'].PreToolUse[0].matcher, '*');
+
+    // Run PreToolUse and Stop through send-event.ps1 and verify exact single JSON object stdout.
+    const sender = path.join(dataDir, 'integrations', 'send-event.ps1');
+    const runEvent = (payload) => new Promise((resolve, reject) => {
+      const child = spawn('powershell.exe', [
+        '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-File', sender, '-Source', 'antigravity', '-ConnectionFile', path.join(dataDir, 'connection.json'),
+      ], { stdio: ['pipe', 'pipe', 'pipe'] });
+      let out = '';
+      child.stdout.on('data', (d) => { out += d; });
+      child.on('error', reject);
+      child.on('close', (code) => resolve({ code, out }));
+      child.stdin.end(Buffer.from(JSON.stringify(payload), 'utf8'));
+    });
+
+    const pre = await runEvent({ conversationId: 'conv-1', hookEventName: 'PreToolUse', toolCall: { id: 't1', name: 'run_command' } });
+    assert.equal(pre.code, 0);
+    assert.deepEqual(JSON.parse(pre.out), { decision: 'allow' });
+
+    const stop = await runEvent({ conversationId: 'conv-1', hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL' });
+    assert.equal(stop.code, 0);
+    assert.deepEqual(JSON.parse(stop.out), { decision: 'stop' });
+
+    assert.equal(received.length, 2);
+    assert.equal(received[0].source, 'antigravity');
+    assert.equal(received[0].kind, 'tool_start');
+    assert.equal(received[0].intent, 'CODING');
+    assert.equal(received[1].kind, 'done');
+
+    const disabled = await mgr.disable('antigravity');
+    assert.equal(disabled.enabled, false);
+    const after = JSON.parse(await readFile(hooksPath, 'utf8'));
+    assert.ok(after['user-lint']);
+    assert.equal(after['whalepet-observer'], undefined);
+  } finally {
+    if (prevAgyDir === undefined) delete process.env.ANTIGRAVITY_CONFIG_DIR;
+    else process.env.ANTIGRAVITY_CONFIG_DIR = prevAgyDir;
+    receiver.close();
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});

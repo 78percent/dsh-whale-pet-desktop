@@ -16,7 +16,7 @@ export const intentLabels = {
   READING: '阅读资料', RESEARCHING: '检索资料', WAITING_USER: '等待你处理',
   ERROR: '遇到错误', LISTENING: '收到任务',
 };
-export const sourceLabels = { codex: 'Codex', claude: 'Claude Code', dsh: 'DeepSeek Harness' };
+export const sourceLabels = { codex: 'Codex', claude: 'Claude Code', antigravity: 'Antigravity', dsh: 'DeepSeek Harness' };
 
 export function makeStore(initial) {
   let value = initial;

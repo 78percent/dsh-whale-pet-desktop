@@ -29,6 +29,7 @@ const bridgeDir = app.isPackaged ? path.join(process.resourcesPath, 'dsh-bridge'
 const docs = {
   codex: 'https://learn.chatgpt.com/docs/hooks',
   claude: 'https://code.claude.com/docs/en/hooks',
+  antigravity: 'https://antigravity.google/docs/hooks',
   dsh: 'https://github.com/luweiyabo/dsh-whale-pet',
 };
 function currentDisplay() {
@@ -95,7 +96,7 @@ function stopPointerPoll() {
 }
 async function refreshConnections() {
   try { connections = await hooks.status(); }
-  catch (error) { connections = { codex: { enabled: false, message: error.message }, claude: { enabled: false, message: error.message } }; }
+  catch (error) { connections = { codex: { enabled: false, message: error.message }, claude: { enabled: false, message: error.message }, antigravity: { enabled: false, message: error.message } }; }
   publish();
 }
 function applyVisibility(visible) {
@@ -320,7 +321,7 @@ async function setup() {
     return snapshot();
   });
   handle('connect', async (source) => {
-    if (!['codex', 'claude'].includes(source)) throw new Error('未知来源');
+    if (!['codex', 'claude', 'antigravity'].includes(source)) throw new Error('未知来源');
     try { await hooks.enable(source); }
     finally { await refreshConnections(); }
     return snapshot();
@@ -335,7 +336,7 @@ async function setup() {
     return snapshot();
   });
   handle('disconnect', async (source) => {
-    if (!['codex', 'claude'].includes(source)) throw new Error('未知来源');
+    if (!['codex', 'claude', 'antigravity'].includes(source)) throw new Error('未知来源');
     try { await hooks.disable(source); }
     finally { await refreshConnections(); }
     return snapshot();

@@ -1,9 +1,10 @@
 param(
-    [ValidateSet('codex', 'claude')][string]$Source,
+    [ValidateSet('codex', 'claude', 'antigravity')][string]$Source,
     [string]$ConnectionFile
 )
 
-# Observer only: stdout/stderr stay empty and every path exits successfully.
+# Observer only: stdout/stderr stay empty for codex/claude, and strict minimal
+# protojson is written for antigravity. Every path exits successfully.
 # stdin must be decoded to obtain metadata; prompts, arguments, transcripts,
 # credentials and response text are never inspected, logged, or transmitted.
 $ErrorActionPreference = 'Stop'
@@ -11,6 +12,18 @@ $ProgressPreference = 'SilentlyContinue'
 $WarningPreference = 'SilentlyContinue'
 $VerbosePreference = 'SilentlyContinue'
 $InformationPreference = 'SilentlyContinue'
+$script:antigravityEvent = $null
+$script:antigravityWritten = $false
+
+function Write-AntigravityResponse {
+    if ($Source -ne 'antigravity' -or $script:antigravityWritten) { return }
+    $script:antigravityWritten = $true
+    switch ($script:antigravityEvent) {
+        'PreToolUse' { [Console]::Out.Write('{"decision":"allow"}') }
+        'Stop' { [Console]::Out.Write('{"decision":"stop"}') }
+        default { [Console]::Out.Write('{}') }
+    }
+}
 
 function Get-Id([object]$Value) {
     if ($Value -is [string] -and $Value.Length -gt 0 -and $Value.Length -le 200) { return $Value }
@@ -21,9 +34,9 @@ function Get-ToolIntent([string]$ToolName) {
     if (-not $ToolName) { return 'WORKING' }
     $name = $ToolName.ToLowerInvariant()
     switch -Regex ($name) {
-        '(^|[._])(?:apply_patch|write|edit|multiedit|notebookedit|bash|powershell|pwsh|exec_command|write_stdin|str_replace_editor)$' { return 'CODING' }
-        '(^|[._])(?:read|read_file|read_image|view_image|glob|grep|list_directory|list_resources|read_mcp_resource)$' { return 'READING' }
-        '(^|[._])(?:web_search|web_fetch|websearch|webfetch|search_query|browse)$' { return 'RESEARCHING' }
+        '(^|[._])(?:apply_patch|write|write_file|edit|edit_file|multiedit|notebookedit|bash|powershell|pwsh|exec_command|run_command|write_stdin|str_replace_editor)$' { return 'CODING' }
+        '(^|[._])(?:read|read_file|view_file|read_image|view_image|glob|grep|list_directory|list_resources|read_mcp_resource)$' { return 'READING' }
+        '(^|[._])(?:web_search|search_web|web_fetch|websearch|webfetch|search_query|browse)$' { return 'RESEARCHING' }
         default { return 'WORKING' }
     }
 }
@@ -40,19 +53,30 @@ try {
     # where multibyte characters immediately before '\' in JSON paths can swallow the escape.
     $stdinReader = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8, $true)
     try { $rawPayload = $stdinReader.ReadToEnd() } finally { $stdinReader.Dispose() }
-    if (-not $rawPayload) { exit 0 }
+    if (-not $rawPayload) { Write-AntigravityResponse; exit 0 }
     $payload = $rawPayload | ConvertFrom-Json
-    $sessionId = Get-Id $payload.session_id
-    if (-not $sessionId) { exit 0 }
-    $agentId = Get-Id $payload.agent_id
-    if ($agentId) {
-        if ($Source -eq 'codex') { $sessionId = $agentId }
-        else { $sessionId = "${sessionId}::agent:${agentId}" }
+    if ($Source -eq 'antigravity') {
+        $script:antigravityEvent = $payload.hookEventName
+        $sessionId = Get-Id $payload.conversationId
+        if (-not $sessionId) { Write-AntigravityResponse; exit 0 }
+        $turnId = $null
+        $toolId = if ($payload.toolCall) { Get-Id $payload.toolCall.id } else { $null }
+        $toolName = if ($payload.toolCall) { $payload.toolCall.name } else { $null }
+        $eventName = $payload.hookEventName
+    } else {
+        $sessionId = Get-Id $payload.session_id
+        if (-not $sessionId) { exit 0 }
+        $agentId = Get-Id $payload.agent_id
+        if ($agentId) {
+            if ($Source -eq 'codex') { $sessionId = $agentId }
+            else { $sessionId = "${sessionId}::agent:${agentId}" }
+        }
+        $turnId = Get-Id $payload.turn_id
+        if (-not $turnId) { $turnId = Get-Id $payload.prompt_id }
+        $toolId = Get-Id $payload.tool_use_id
+        $toolName = $payload.tool_name
+        $eventName = $payload.hook_event_name
     }
-    $turnId = Get-Id $payload.turn_id
-    if (-not $turnId) { $turnId = Get-Id $payload.prompt_id }
-    $toolId = Get-Id $payload.tool_use_id
-    $eventName = $payload.hook_event_name
     $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $events = [System.Collections.Generic.List[object]]::new()
     $baseEvent = @{ source = $Source; sessionId = $sessionId; at = $at; client = 'unknown' }
@@ -78,16 +102,23 @@ try {
     switch ($eventName) {
         'SessionStart' { Add-Event 'session_start' $null }
         'UserPromptSubmit' { Add-Event 'prompt' 'WORKING' }
+        'PreInvocation' {
+            if ($payload.invocationNum -eq 0) { Add-Event 'prompt' 'WORKING' }
+            Add-Event 'model_start' 'THINKING'
+        }
+        'PostInvocation' { Add-Event 'model_end' $null }
         'PreModelRequest' { Add-Event 'model_start' 'WORKING' }
         'PostModelRequest' {
             Add-Event 'model_end' $null
             if ($payload.status -eq 'failed') { Add-Event 'error' 'ERROR' }
         }
-        'PreToolUse' { Add-Event 'tool_start' (Get-ToolIntent $payload.tool_name) }
+        'PreToolUse' { Add-Event 'tool_start' (Get-ToolIntent $toolName) }
         'PostToolUse' {
             Add-Event 'tool_end' $null
             # Read only an explicit machine error flag, never output text.
-            if ($payload.tool_response -is [pscustomobject] -and
+            if ($Source -eq 'antigravity') {
+                if ($payload.error) { Add-Event 'error' 'ERROR' }
+            } elseif ($payload.tool_response -is [pscustomobject] -and
                 ($payload.tool_response.isError -eq $true -or $payload.tool_response.is_error -eq $true)) {
                 Add-Event 'error' 'ERROR'
             }
@@ -115,7 +146,12 @@ try {
         'SubagentStop' {
             if ($agentId) { Add-Event 'session_end' $null }
         }
-        'Stop' { Add-Event 'done' $null }
+        'Stop' {
+            if ($Source -eq 'antigravity' -and $payload.terminationReason -eq 'ERROR') {
+                Add-Event 'error' 'ERROR'
+            }
+            Add-Event 'done' $null
+        }
         'StopFailure' { Add-Event 'error' 'ERROR'; Add-Event 'done' $null }
         'Interrupt' { Add-Event 'interrupt' $null }
         'SessionEnd' { Add-Event 'session_end' $null }
@@ -153,5 +189,7 @@ try {
     }
 } catch {
     # Never print hook decisions, model context, payloads, or connection secrets.
+} finally {
+    Write-AntigravityResponse
 }
 exit 0
