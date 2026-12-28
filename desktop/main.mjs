@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, nativeImage, screen, ipcMain, protocol, dialog, shell, clipboard } from 'electron';
+import { app, BrowserWindow, Menu, Tray, nativeImage, screen, ipcMain, protocol, dialog, shell, clipboard, powerMonitor } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
@@ -21,7 +21,7 @@ if (!lock) app.quit();
 
 let petWindow, settingsWindow, tray, storage, activity, hooks, receiver, hitController;
 let actionList = [], connections = {};
-let pollTimer = null, pollIntervalMs = 0, publishTimer, quitting = false, lastTrayVisible = null, ownsConnectionFile = false;
+let pollTimer = null, pollIntervalMs = 0, publishTimer, resumeTimer = null, quitting = false, lastTrayVisible = null, ownsConnectionFile = false;
 let lastCursorX = NaN, lastCursorY = NaN;
 const assets = app.isPackaged ? path.join(process.resourcesPath, 'assets') : path.join(root, '../assets');
 const bridgeDir = app.isPackaged ? path.join(process.resourcesPath, 'dsh-bridge') : path.join(root, 'dsh-bridge');
@@ -129,6 +129,31 @@ function applyVisibility(visible) {
     hitController.setVisible(false);
     petWindow.setIgnoreMouseEvents(true);
   }
+}
+function recoverPetWindow({ reposition = false } = {}) {
+  if (quitting || !storage || !hitController || !petWindow || petWindow.isDestroyed()) return;
+  const visible = storage.getConfig().pet.visible;
+  petWindow.setBounds(currentDisplay().workArea);
+  if (reposition) command({ type: 'home' });
+  if (!visible) {
+    applyVisibility(false);
+    return;
+  }
+  if (!petWindow.isVisible()) petWindow.showInactive();
+  petWindow.setOpacity(1);
+  petWindow.setAlwaysOnTop(true, 'screen-saver');
+  lastCursorX = NaN;
+  lastCursorY = NaN;
+  startPointerPoll();
+  hitController.recover({ visible: true });
+}
+function scheduleWakeRecovery() {
+  recoverPetWindow();
+  if (resumeTimer) clearTimeout(resumeTimer);
+  resumeTimer = setTimeout(() => {
+    resumeTimer = null;
+    recoverPetWindow();
+  }, 600);
 }
 async function setVisible(visible) {
   await storage.save({ pet: { visible } });
@@ -316,6 +341,7 @@ async function setup() {
   protectWindow(petWindow);
   petWindow.on('close', (event) => { if (!quitting) { event.preventDefault(); setVisible(false).catch(nativeError); } });
   petWindow.on('unresponsive', () => { stopPointerPoll(); hitController.resetInteraction({ keepVisible: false }); });
+  petWindow.on('responsive', () => recoverPetWindow());
   petWindow.webContents.on('render-process-gone', () => { stopPointerPoll(); hitController.resetInteraction({ keepVisible: false }); });
   petWindow.once('ready-to-show', () => {
     if (storage.getConfig().pet.visible) applyVisibility(true);
@@ -414,12 +440,12 @@ async function setup() {
   if (storage.getConfig().pet.visible) startPointerPoll();
   for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, () => {
     if (!petWindow.isDestroyed()) {
-      petWindow.setBounds(currentDisplay().workArea);
-      command({ type: 'home' });
+      recoverPetWindow({ reposition: true });
       publish();
-      if (storage.getConfig().pet.visible) hitController.requestSync();
     }
   });
+  powerMonitor.on('resume', scheduleWakeRecovery);
+  powerMonitor.on('unlock-screen', scheduleWakeRecovery);
   await petWindow.loadURL('whalepet://app/pet.html');
   void refreshConnections();
   if (storage.firstRun) setTimeout(() => { if (!quitting) showSettings(); }, 350);
@@ -429,7 +455,9 @@ app.on('second-instance', () => { if (storage) { home().catch(nativeError); show
 app.on('activate', showSettings);
 app.on('window-all-closed', () => {});
 app.on('before-quit', () => {
-  quitting = true; stopPointerPoll(); hitController?.stopRetry(); clearTimeout(publishTimer);
+  quitting = true; stopPointerPoll(); hitController?.stopRetry(); clearTimeout(publishTimer); clearTimeout(resumeTimer);
+  powerMonitor.removeListener('resume', scheduleWakeRecovery);
+  powerMonitor.removeListener('unlock-screen', scheduleWakeRecovery);
   receiver?.close(); activity?.close(); tray?.destroy();
   if (lock && ownsConnectionFile) {
     try { rmSync(path.join(dataDir, 'connection.json'), { force: true }); } catch { /* ignore */ }

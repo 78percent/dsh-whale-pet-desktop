@@ -118,6 +118,54 @@ test('hit-region: resetInteraction clears drag, menu, selection and stops retrie
   assert.equal(focusableCalls.at(-1), false);
 });
 
+test('hit-region: recover restores interaction after unresponsive reset and force-resyncs ignoreMouse', () => {
+  const clock = createFakeClock();
+  const events = [];
+  const controller = createHitRegionController({
+    onSendSync: (nonce) => events.push(['sync', nonce]),
+    onSendDeselect: () => events.push(['deselect']),
+    onSetIgnore: (val) => events.push(['ignore', val]),
+    onSetFocusable: (val) => events.push(['focusable', val]),
+    onFocus: () => events.push(['focus']),
+    onPointerRefresh: (force) => events.push(['refresh', force]),
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+    maxRetryAttempts: 5,
+  });
+
+  controller.setVisible(true);
+  controller.onHitRegions({ nonce: 1, selected: false, regions: [{ x: 100, y: 100, width: 120, height: 120 }] }, { windowVisible: true });
+  assert.equal(controller.evaluatePointer({ x: 150, y: 150 }, { x: 0, y: 0 }), false);
+
+  // Simulate window 'unresponsive' during Windows sleep/Modern Standby
+  controller.resetInteraction({ keepVisible: false });
+  assert.equal(controller.getState().visible, false);
+  assert.equal(controller.getState().ignoreMouse, true);
+
+  // While marked non-visible by unresponsive, incoming hit-regions are rejected
+  assert.equal(
+    controller.onHitRegions({ nonce: null, selected: false, regions: [{ x: 100, y: 100, width: 120, height: 120 }] }, { windowVisible: true }),
+    false
+  );
+
+  // Simulate 'responsive' / powerMonitor 'resume' / 'unlock-screen' recovery
+  events.length = 0;
+  controller.recover({ visible: true });
+  assert.equal(controller.getState().visible, true);
+  assert.equal(controller.getState().ignoreMouse, true);
+  // Must force-reapply ignoreMouse=true even though JS state was already true (DWM may have drifted)
+  assert.ok(events.some(([e, v]) => e === 'ignore' && v === true));
+  assert.ok(events.some(([e, v]) => e === 'sync' && v === 2));
+  assert.ok(events.some(([e, v]) => e === 'refresh' && v === true));
+
+  // Renderer replies with hit regions -> pointer over pet becomes interactive again
+  assert.equal(
+    controller.onHitRegions({ nonce: 2, selected: false, regions: [{ x: 100, y: 100, width: 120, height: 120 }] }, { windowVisible: true }),
+    true
+  );
+  assert.equal(controller.evaluatePointer({ x: 150, y: 150 }, { x: 0, y: 0 }), false);
+});
+
 test('normalizeHitRegions: filters zero-sized and malformed rects', () => {
   assert.deepEqual(
     normalizeHitRegions([

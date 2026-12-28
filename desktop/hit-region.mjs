@@ -41,8 +41,8 @@ export function createHitRegionController({
     retryAttempts = 0;
   }
 
-  function setIgnore(value) {
-    if (ignoreMouse === value) return;
+  function setIgnore(value, force = false) {
+    if (!force && ignoreMouse === value) return;
     ignoreMouse = value;
     onSetIgnore?.(value);
   }
@@ -127,14 +127,25 @@ export function createHitRegionController({
     else if (visible) onPointerRefresh?.(true);
   }
 
-  function resetInteraction({ keepVisible = visible } = {}) {
+  function resetInteraction({ keepVisible = visible, forceIgnore = false } = {}) {
     stopRetry();
     visible = !!keepVisible;
     hitRegions = [];
     clearSelection();
     dragState = null;
     menuOpen = false;
-    setIgnore(true);
+    setIgnore(true, forceIgnore);
+  }
+
+  function recover({ visible: nextVisible = visible } = {}) {
+    resetInteraction({ keepVisible: nextVisible, forceIgnore: true });
+    onSetFocusable?.(false);
+    if (visible) {
+      requestSync();
+      onPointerRefresh?.(true);
+    } else {
+      onSendDeselect?.();
+    }
   }
 
   function evaluatePointer(cursor, bounds) {
@@ -157,6 +168,7 @@ export function createHitRegionController({
     setDrag,
     setMenuOpen,
     resetInteraction,
+    recover,
     evaluatePointer,
     stopRetry,
     getState: () => ({
