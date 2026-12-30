@@ -14,6 +14,10 @@ const api = {
     fn(snapshot.activity.intent || 'IDLE');
     return () => activityListeners.delete(fn);
   },
+  desktopSourceLabel() {
+    const activity = snapshot.activity;
+    return activity.sourceLabel || sourceLabels[activity.source] || '';
+  },
   desktopStatusLabel() {
     const activity = snapshot.activity;
     return `${activity.sourceLabel || sourceLabels[activity.source] || ''} · ${intentLabels[activity.intent] || '处理中'}`;

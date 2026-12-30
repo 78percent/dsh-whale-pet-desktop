@@ -16,6 +16,23 @@ const EVENTS = {
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const psLiteral = value => `'${value.replaceAll("'", "''")}'`;
+function resolveNode() {
+  if (process.env.WHALEPET_DISABLE_NODE_HOOK === '1') return null;
+  const exeName = process.platform === 'win32' ? 'node.exe' : 'node';
+  const candidates = [];
+  for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    candidates.push(path.join(dir, exeName));
+  }
+  if (process.platform === 'win32') {
+    if (process.env.ProgramFiles) candidates.push(path.join(process.env.ProgramFiles, 'nodejs', 'node.exe'));
+    if (process.env['ProgramFiles(x86)']) candidates.push(path.join(process.env['ProgramFiles(x86)'], 'nodejs', 'node.exe'));
+    if (process.env.LOCALAPPDATA) candidates.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'nodejs', 'node.exe'));
+  }
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
 function resolvePowerShell() {
   if (process.platform === 'win32') {
     const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
@@ -53,7 +70,8 @@ function parseConfig(raw, file) {
 /** Only explicit setup actions write settings or grant scoped hook trust. No model sessions are started. */
 export function createHookManager({ dataDir, resourceDir }) {
   if (!path.isAbsolute(dataDir) || !path.isAbsolute(resourceDir)) throw new Error('Hooks 需要绝对资源路径');
-  const sender = path.join(dataDir, 'integrations', 'send-event.ps1');
+  const senderPs1 = path.join(dataDir, 'integrations', 'send-event.ps1');
+  const senderMjs = path.join(dataDir, 'integrations', 'send-event.mjs');
   const connectionFile = path.join(dataDir, 'connection.json');
   const ownershipFile = path.join(dataDir, 'hook-ownership.json');
   const configPaths = {
@@ -62,12 +80,21 @@ export function createHookManager({ dataDir, resourceDir }) {
     antigravity: path.join(process.env.ANTIGRAVITY_CONFIG_DIR || path.join(os.homedir(), '.gemini', 'config'), 'hooks.json'),
   };
   let mutation = Promise.resolve();
+  const nodeExe = resolveNode();
+
+  async function installSenders() {
+    await mkdir(path.dirname(senderPs1), { recursive: true });
+    await copyFile(path.join(resourceDir, 'send-event.ps1'), senderPs1);
+    const mjsSource = path.join(resourceDir, 'send-event.mjs');
+    if (existsSync(mjsSource)) await copyFile(mjsSource, senderMjs);
+  }
 
   function buildAntigravityHook() {
-    const psExe = resolvePowerShell();
     const quote = value => `"${value.replaceAll('"', '\\"')}"`;
-    const command = `${quote(psExe)} -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ${quote(sender)} -Source antigravity -ConnectionFile ${quote(connectionFile)}`;
-    const handler = { type: 'command', command, timeout: 10 };
+    const command = nodeExe
+      ? `${quote(nodeExe)} ${quote(senderMjs)} --source antigravity --connection-file ${quote(connectionFile)}`
+      : `${quote(resolvePowerShell())} -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ${quote(senderPs1)} -Source antigravity -ConnectionFile ${quote(connectionFile)}`;
+    const handler = { type: 'command', command, timeout: nodeExe ? 3 : 5 };
     return {
       enabled: true,
       SessionStart: [{ ...handler }],
@@ -88,19 +115,29 @@ export function createHookManager({ dataDir, resourceDir }) {
   }
 
   function definition(source, event) {
-    // Only SessionEnd runs synchronously so process exit does not drop the final marker.
-    // All other observer hooks run asynchronously so PowerShell startup never stalls the agent.
-    const async = event !== 'SessionEnd';
+    // Lifecycle boundaries arrive in order (sync); per-tool/model hooks stay async
+    // and rely on tool IDs to tolerate begin/end delivery races (matches upstream).
+    const async = !['SessionStart', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop',
+      'Stop', 'Interrupt', 'SessionEnd'].includes(event);
+    const timeout = nodeExe ? 2 : 5;
+    if (nodeExe) {
+      const nodeArgs = [senderMjs, '--source', source, '--connection-file', connectionFile];
+      if (source === 'claude') {
+        return { type: 'command', command: nodeExe, args: nodeArgs, timeout, async, onFailure: 'continue' };
+      }
+      const quote = value => `"${value.replaceAll('"', '\\"')}"`;
+      const command = `${quote(nodeExe)} ${quote(senderMjs)} --source ${source} --connection-file ${quote(connectionFile)}`;
+      return { type: 'command', command, commandWindows: command, timeout, async };
+    }
     const psExe = resolvePowerShell();
     const commonArgs = ['-NoLogo', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
-      '-ExecutionPolicy', 'Bypass', '-File', sender, '-Source', source, '-ConnectionFile', connectionFile];
-    const timeout = 10;
+      '-ExecutionPolicy', 'Bypass', '-File', senderPs1, '-Source', source, '-ConnectionFile', connectionFile];
     if (source === 'claude') {
       return { type: 'command', command: psExe, args: commonArgs, timeout, async, onFailure: 'continue' };
     }
     // EncodedCommand quotes a literal script path independently of the parent shell.
     // Its payload contains only local paths and a source name, never an endpoint token.
-    const invocation = `& ${psLiteral(sender)} -Source ${psLiteral(source)} -ConnectionFile ${psLiteral(connectionFile)}`;
+    const invocation = `& ${psLiteral(senderPs1)} -Source ${psLiteral(source)} -ConnectionFile ${psLiteral(connectionFile)}`;
     const encoded = Buffer.from(invocation, 'utf16le').toString('base64');
     const psCmd = /\s/.test(psExe) ? `"${psExe}"` : psExe;
     const command = `${psCmd} -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand ${encoded}`;
@@ -198,8 +235,7 @@ export function createHookManager({ dataDir, resourceDir }) {
       const config = parseAntigravityConfig(before, configPath);
       const registry = await ownership();
       if (enable) {
-        await mkdir(path.dirname(sender), { recursive: true });
-        await copyFile(path.join(resourceDir, 'send-event.ps1'), sender);
+        await installSenders();
         config[ANTIGRAVITY_HOOK_KEY] = buildAntigravityHook();
       } else {
         if (!Object.hasOwn(config, ANTIGRAVITY_HOOK_KEY)) return sourceStatus(source, registry);
@@ -237,8 +273,7 @@ export function createHookManager({ dataDir, resourceDir }) {
     if (enable && EVENTS[source].every(event => (hooks[event] || []).some(group =>
       group.hooks.some(handler => canonical(handler) === canonical(definition(source, event)))))) {
       // Reconfiguring must not reorder hook groups: Codex trust keys include their indexes.
-      await mkdir(path.dirname(sender), { recursive: true });
-      await copyFile(path.join(resourceDir, 'send-event.ps1'), sender);
+      await installSenders();
       return finishSetup();
     }
     if (!enable) for (const [event, groups] of Object.entries(hooks)) {
@@ -259,8 +294,7 @@ export function createHookManager({ dataDir, resourceDir }) {
       if (!hooks[event].length && groups.length) delete hooks[event];
     }
     if (enable) {
-      await mkdir(path.dirname(sender), { recursive: true });
-      await copyFile(path.join(resourceDir, 'send-event.ps1'), sender);
+      await installSenders();
       const installedHandlers = [];
       for (const event of EVENTS[source]) {
         const handler = definition(source, event);

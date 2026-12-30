@@ -21,7 +21,7 @@ if (!lock) app.quit();
 
 let petWindow, settingsWindow, tray, storage, activity, hooks, receiver, hitController;
 let actionList = [], connections = {};
-let pollTimer = null, pollIntervalMs = 0, publishTimer, resumeTimer = null, quitting = false, lastTrayVisible = null, ownsConnectionFile = false;
+let pollTimer = null, pollIntervalMs = 0, publishTimer, lastPublishAt = 0, resumeTimer = null, quitting = false, lastTrayVisible = null, ownsConnectionFile = false;
 let lastCursorX = NaN, lastCursorY = NaN;
 const assets = app.isPackaged ? path.join(process.resourcesPath, 'assets') : path.join(root, '../assets');
 const bridgeDir = app.isPackaged ? path.join(process.resourcesPath, 'dsh-bridge') : path.join(root, 'dsh-bridge');
@@ -45,12 +45,19 @@ function snapshot() {
 }
 function publish() {
   if (!storage || !activity || quitting) return;
+  lastPublishAt = Date.now();
   const state = snapshot();
   for (const win of [petWindow, settingsWindow]) if (win && !win.isDestroyed()) win.webContents.send('desktop:snapshot', state);
   updateTray();
 }
 function schedulePublish() {
-  if (!publishTimer) publishTimer = setTimeout(() => { publishTimer = null; publish(); }, 100);
+  if (publishTimer) return;
+  const elapsed = Date.now() - lastPublishAt;
+  if (elapsed >= 40) {
+    publish();
+    return;
+  }
+  publishTimer = setTimeout(() => { publishTimer = null; publish(); }, 40 - elapsed);
 }
 function command(data) {
   if (petWindow && !petWindow.isDestroyed()) petWindow.webContents.send('desktop:command', data);

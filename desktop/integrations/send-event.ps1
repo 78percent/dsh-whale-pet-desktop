@@ -30,6 +30,11 @@ function Get-Id([object]$Value) {
     return $null
 }
 
+function Get-Field([object]$Obj, [string]$Key) {
+    if ($Obj -is [System.Collections.IDictionary] -and $Obj.ContainsKey($Key)) { return $Obj[$Key] }
+    return $null
+}
+
 function Get-ToolIntent([string]$ToolName) {
     if (-not $ToolName) { return 'WORKING' }
     $name = $ToolName.ToLowerInvariant()
@@ -43,39 +48,51 @@ function Get-ToolIntent([string]$ToolName) {
 
 try {
     if (-not $Source -or -not $ConnectionFile -or -not [System.IO.File]::Exists($ConnectionFile)) { exit 0 }
-    $connection = [System.IO.File]::ReadAllText($ConnectionFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-    $address = [Uri]$connection.endpoint
+    # Load System.Web.Extensions directly via .NET to avoid loading Microsoft.PowerShell.Utility
+    # (ConvertFrom-Json / ConvertTo-Json add ~1s startup overhead in Windows PowerShell 5.1).
+    [void][System.Reflection.Assembly]::LoadWithPartialName('System.Web.Extensions')
+    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $serializer.MaxJsonLength = 16777216
+
+    $connection = $serializer.DeserializeObject([System.IO.File]::ReadAllText($ConnectionFile, [System.Text.Encoding]::UTF8))
+    $endpoint = Get-Field $connection 'endpoint'
+    $token = Get-Field $connection 'token'
+    if (-not $endpoint -or -not ($token -is [string]) -or -not $token) { exit 0 }
+    $address = [Uri]$endpoint
     if ($address.Scheme -ne 'http' -or $address.Host -ne '127.0.0.1' -or
-        $address.AbsolutePath -ne '/events' -or $address.UserInfo -or $address.Query -or
-        -not ($connection.token -is [string]) -or -not $connection.token) { exit 0 }
+        $address.AbsolutePath -ne '/events' -or $address.UserInfo -or $address.Query) { exit 0 }
 
     # Always decode stdin as UTF-8 instead of the host OEM code page (e.g. CP936/GBK),
     # where multibyte characters immediately before '\' in JSON paths can swallow the escape.
     $stdinReader = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8, $true)
     try { $rawPayload = $stdinReader.ReadToEnd() } finally { $stdinReader.Dispose() }
     if (-not $rawPayload) { Write-AntigravityResponse; exit 0 }
-    $payload = $rawPayload | ConvertFrom-Json
+    $payload = $serializer.DeserializeObject($rawPayload)
     if ($Source -eq 'antigravity') {
-        $script:antigravityEvent = $payload.hookEventName
-        $sessionId = Get-Id $payload.conversationId
+        $eventName = Get-Field $payload 'hookEventName'
+        $script:antigravityEvent = $eventName
+        $sessionId = Get-Id (Get-Field $payload 'conversationId')
         if (-not $sessionId) { Write-AntigravityResponse; exit 0 }
         $turnId = $null
-        $toolId = if ($payload.toolCall) { Get-Id $payload.toolCall.id } else { $null }
-        $toolName = if ($payload.toolCall) { $payload.toolCall.name } else { $null }
-        $eventName = $payload.hookEventName
+        $toolCall = Get-Field $payload 'toolCall'
+        $toolId = Get-Id (Get-Field $toolCall 'id')
+        $toolName = Get-Field $toolCall 'name'
+        $agentId = $null
     } else {
-        $sessionId = Get-Id $payload.session_id
+        $sessionId = Get-Id (Get-Field $payload 'session_id')
         if (-not $sessionId) { exit 0 }
-        $agentId = Get-Id $payload.agent_id
+        $turnId = Get-Id (Get-Field $payload 'turn_id')
+        if (-not $turnId) { $turnId = Get-Id (Get-Field $payload 'prompt_id') }
+        $agentId = Get-Id (Get-Field $payload 'agent_id')
         if ($agentId) {
             if ($Source -eq 'codex') { $sessionId = $agentId }
             else { $sessionId = "${sessionId}::agent:${agentId}" }
+            # Use agentId as the subagent turn key so parent turn_id never collides.
+            $turnId = $agentId
         }
-        $turnId = Get-Id $payload.turn_id
-        if (-not $turnId) { $turnId = Get-Id $payload.prompt_id }
-        $toolId = Get-Id $payload.tool_use_id
-        $toolName = $payload.tool_name
-        $eventName = $payload.hook_event_name
+        $toolId = Get-Id (Get-Field $payload 'tool_use_id')
+        $toolName = Get-Field $payload 'tool_name'
+        $eventName = Get-Field $payload 'hook_event_name'
     }
     $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $events = [System.Collections.Generic.List[object]]::new()
@@ -103,42 +120,42 @@ try {
         'SessionStart' { Add-Event 'session_start' $null }
         'UserPromptSubmit' { Add-Event 'prompt' 'WORKING' }
         'PreInvocation' {
-            if ($payload.invocationNum -eq 0) { Add-Event 'prompt' 'WORKING' }
+            if ((Get-Field $payload 'invocationNum') -eq 0) { Add-Event 'prompt' 'WORKING' }
             Add-Event 'model_start' 'THINKING'
         }
         'PostInvocation' { Add-Event 'model_end' $null }
         'PreModelRequest' { Add-Event 'model_start' 'WORKING' }
         'PostModelRequest' {
             Add-Event 'model_end' $null
-            if ($payload.status -eq 'failed') { Add-Event 'error' 'ERROR' }
+            if ((Get-Field $payload 'status') -eq 'failed') { Add-Event 'error' 'ERROR' }
         }
         'PreToolUse' { Add-Event 'tool_start' (Get-ToolIntent $toolName) }
         'PostToolUse' {
             Add-Event 'tool_end' $null
             # Read only an explicit machine error flag, never output text.
             if ($Source -eq 'antigravity') {
-                if ($payload.error) { Add-Event 'error' 'ERROR' }
-            } elseif ($payload.tool_response -is [pscustomobject] -and
-                ($payload.tool_response.isError -eq $true -or $payload.tool_response.is_error -eq $true)) {
-                Add-Event 'error' 'ERROR'
+                if (Get-Field $payload 'error') { Add-Event 'error' 'ERROR' }
+            } else {
+                $toolResp = Get-Field $payload 'tool_response'
+                if ($toolResp -is [System.Collections.IDictionary] -and
+                    ((Get-Field $toolResp 'isError') -eq $true -or (Get-Field $toolResp 'is_error') -eq $true)) {
+                    Add-Event 'error' 'ERROR'
+                }
             }
         }
         'PostToolUseFailure' {
             Add-Event 'tool_end' $null
-            if ($payload.is_interrupt -ne $true) { Add-Event 'error' 'ERROR' }
+            if ((Get-Field $payload 'is_interrupt') -ne $true) { Add-Event 'error' 'ERROR' }
         }
         'PermissionRequest' { Add-Event 'waiting' 'WAITING_USER' }
         'Notification' {
-            if ($payload.notification_type -in @('permission_prompt', 'elicitation_dialog',
+            if ((Get-Field $payload 'notification_type') -in @('permission_prompt', 'elicitation_dialog',
                 'elicitation_url_dialog', 'agent_needs_input', 'quota_auto_resume_stale')) {
                 Add-Event 'waiting' 'WAITING_USER'
             }
         }
         'SubagentStart' {
             if ($agentId) {
-                # The parent turn id is not the child's turn id. This marker
-                # spans the child's lifetime and is closed by SubagentStop.
-                $baseEvent.Remove('turnId')
                 Add-Event 'session_start' $null
                 Add-Event 'prompt' 'WORKING'
             }
@@ -147,7 +164,7 @@ try {
             if ($agentId) { Add-Event 'session_end' $null }
         }
         'Stop' {
-            if ($Source -eq 'antigravity' -and $payload.terminationReason -eq 'ERROR') {
+            if ($Source -eq 'antigravity' -and (Get-Field $payload 'terminationReason') -eq 'ERROR') {
                 Add-Event 'error' 'ERROR'
             }
             Add-Event 'done' $null
@@ -162,11 +179,11 @@ try {
         $response = $null
         $stream = $null
         try {
-            $bytes = [System.Text.Encoding]::UTF8.GetBytes(($event | ConvertTo-Json -Compress -Depth 4))
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($serializer.Serialize($event))
             $request = [System.Net.HttpWebRequest]::Create($address)
             $request.Method = 'POST'
             $request.ContentType = 'application/json; charset=utf-8'
-            $request.Headers['Authorization'] = 'Bearer ' + $connection.token
+            $request.Headers['Authorization'] = 'Bearer ' + $token
             $request.Proxy = $null
             $request.AllowAutoRedirect = $false
             $request.KeepAlive = $false

@@ -139,7 +139,11 @@ test('hooks: enables and cleanly disables Claude hooks while preserving user hoo
     assert.equal(enabled.ready, true);
 
     const installed = JSON.parse(await readFile(settingsPath, 'utf8'));
-    assert.equal(installed.hooks.SessionStart[0].hooks[0].timeout, 10);
+    assert.ok([2, 5].includes(installed.hooks.SessionStart[0].hooks[0].timeout));
+    assert.equal(installed.hooks.SessionStart[0].hooks[0].async, false);
+    assert.equal(installed.hooks.UserPromptSubmit[0].hooks[0].async, false);
+    assert.equal(installed.hooks.Stop[0].hooks[0].async, false);
+    assert.equal(installed.hooks.PreToolUse[1].hooks[0].async, true);
 
     const disabled = await hooks.disable('claude');
     assert.equal(disabled.enabled, false);
@@ -260,5 +264,68 @@ test('hooks & send-event.ps1: enables/disables Antigravity hooks and emits stric
     else process.env.ANTIGRAVITY_CONFIG_DIR = prevAgyDir;
     receiver.close();
     await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('send-event.mjs: delivers UTF-8, subagent turnId isolation, and Antigravity protojson', async () => {
+  const { spawn } = await import('node:child_process');
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'whalepet-mjs-'));
+  const received = [];
+  const token = 'mjs-test-token';
+  const receiver = await createReceiver({ token, onEvent: (e) => received.push(e) });
+  try {
+    const connFile = path.join(tempRoot, 'connection.json');
+    await writeFile(connFile, JSON.stringify({ endpoint: receiver.endpoint, token }), 'utf8');
+    const sender = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../integrations/send-event.mjs');
+    const runEvent = (source, payload) => new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [sender, '--source', source, '--connection-file', connFile], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let out = '';
+      child.stdout.on('data', (d) => { out += d; });
+      child.on('error', reject);
+      child.on('close', (code) => resolve({ code, out }));
+      child.stdin.end(Buffer.from(JSON.stringify(payload), 'utf8'));
+    });
+
+    const sub = await runEvent('claude', {
+      session_id: 'parent-1',
+      agent_id: 'child-1',
+      turn_id: 'parent-turn',
+      hook_event_name: 'SubagentStart',
+      cwd: 'C:\\Users\\测试\\项目',
+    });
+    assert.equal(sub.code, 0);
+    assert.equal(sub.out, '');
+
+    const pre = await runEvent('antigravity', {
+      conversationId: 'conv-mjs-1',
+      hookEventName: 'PreToolUse',
+      toolCall: { id: 'tool-1', name: 'edit_file' },
+    });
+    assert.equal(pre.code, 0);
+    assert.deepEqual(JSON.parse(pre.out), { decision: 'allow' });
+
+    assert.equal(received.length, 3);
+    assert.equal(received[0].sessionId, 'parent-1::agent:child-1');
+    assert.equal(received[0].turnId, 'child-1');
+    assert.equal(received[2].source, 'antigravity');
+    assert.equal(received[2].intent, 'CODING');
+  } finally {
+    receiver.close();
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('state: propagates same-session intent upgrade immediately without MIN_DISPLAY hold', () => {
+  const store = createActivityStore();
+  try {
+    const now = Date.now();
+    store.ingest({ source: 'codex', sessionId: 's-fast', turnId: 't1', kind: 'prompt', intent: 'WORKING', at: now });
+    assert.equal(store.snapshot().intent, 'WORKING');
+    store.ingest({ source: 'codex', sessionId: 's-fast', turnId: 't1', kind: 'tool_start', toolId: 'tool-1', intent: 'CODING', at: now + 50 });
+    assert.equal(store.snapshot().intent, 'CODING');
+  } finally {
+    store.close();
   }
 });
