@@ -20,7 +20,7 @@ const lock = app.requestSingleInstanceLock();
 if (!lock) app.quit();
 
 let petWindow, settingsWindow, tray, storage, activity, hooks, receiver, hitController;
-let actionList = [], connections = {};
+let actionList = [], connections = {}, hostEnvironment = null;
 let pollTimer = null, pollIntervalMs = 0, publishTimer, lastPublishAt = 0, resumeTimer = null, quitting = false, lastTrayVisible = null, ownsConnectionFile = false;
 let lastCursorX = NaN, lastCursorY = NaN;
 const assets = app.isPackaged ? path.join(process.resourcesPath, 'assets') : path.join(root, '../assets');
@@ -37,7 +37,7 @@ function currentDisplay() {
 }
 function snapshot() {
   return {
-    config: storage.getConfig(), activity: activity.snapshot(), connections,
+    config: storage.getConfig(), activity: activity.snapshot(), connections, environment: hostEnvironment,
     actions: actionList, version: app.getVersion(),
     displays: screen.getAllDisplays().map((d, i) => ({ id: d.id, label: d.label || `显示器 ${i + 1}`, primary: d.id === screen.getPrimaryDisplay().id })),
     displayId: currentDisplay().id,
@@ -116,6 +116,7 @@ function stopPointerPoll() {
   pollIntervalMs = 0;
 }
 async function refreshConnections() {
+  try { hostEnvironment = hooks.environment(); } catch { hostEnvironment = null; }
   try { connections = await hooks.status(); }
   catch (error) { connections = { codex: { enabled: false, message: error.message }, claude: { enabled: false, message: error.message }, antigravity: { enabled: false, message: error.message } }; }
   publish();

@@ -90,14 +90,14 @@ dsh plugin --profile web add "你的导出目录/whale-pet-dsh-bridge"
 
 ## 从源码构建
 
-需要 Windows x64 与 Node.js 24+，在 `desktop/` 目录执行：
+需要 Windows x64 与 Node.js 24+，首次克隆后在 `desktop/` 目录执行一键环境检测与初始化：
 
 ```powershell
-npm ci --ignore-scripts --no-audit --no-fund
-node node_modules/electron/install.js
-node node_modules/esbuild/install.js
-npm run package
+npm run setup
+npm start
 ```
+
+也可单独运行 `npm run doctor` 检查本机 Node、npm、Electron/esbuild 二进制与构建状态，或执行 `npm run package` 打包便携版 exe。
 
 产物输出到 `desktop/release/`。
 

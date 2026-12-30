@@ -8,6 +8,7 @@ import { createStorage } from '../storage.mjs';
 import { createReceiver } from '../server.mjs';
 import { createActivityStore } from '../state.mjs';
 import { createHookManager } from '../integrations/hooks.mjs';
+import { inspectHostEnvironment, validateInstalledHandler } from '../integrations/env.mjs';
 
 test('storage: filters prototype pollution keys, sanitizes Windows names, and avoids same-stem ID collision', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'whalepet-storage-'));
@@ -371,4 +372,27 @@ test('hooks: Codex commandWindows executes cleanly via PowerShell -Command', { s
     receiver.close();
     await rm(tempRoot, { recursive: true, force: true });
   }
+});
+
+test('env: detects host runtime and flags stale/missing installed hook executables', () => {
+  const host = inspectHostEnvironment();
+  assert.ok(['node', 'powershell'].includes(host.preferredTransport));
+  if (host.preferredTransport === 'node') {
+    assert.ok(host.node.major >= 18);
+    assert.ok(host.node.exe);
+  }
+  const missingExec = validateInstalledHandler({
+    type: 'command',
+    command: 'Z:\\NonExistent\\node.exe',
+    args: ['Z:\\NonExistent\\send-event.mjs'],
+  });
+  assert.equal(missingExec.ok, false);
+  assert.equal(missingExec.missing, 'Z:\\NonExistent\\node.exe');
+
+  const missingShell = validateInstalledHandler({
+    type: 'command',
+    commandWindows: 'Z:\\NonExistent\\node.exe "Z:\\NonExistent\\send-event.mjs" --source codex',
+  });
+  assert.equal(missingShell.ok, false);
+  assert.equal(missingShell.missing, 'Z:\\NonExistent\\node.exe');
 });

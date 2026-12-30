@@ -11,8 +11,10 @@
   "type": "module",
   "main": "main.mjs",
   "scripts": {
+    "doctor": "node setup.mjs --doctor",
+    "setup": "node setup.mjs",
     "build": "node build.mjs",
-    "check": "node --check main.mjs && node --check build.mjs && node --check overlay.mjs && node --check hit-region.mjs && node --check server.mjs && node --check state.mjs && node --check storage.mjs && node --check preload.cjs && node --check integrations/hooks.mjs && node --check integrations/codex.mjs && node --check integrations/send-event.mjs && node --check dsh-bridge/lib/index.js",
+    "check": "node --check main.mjs && node --check build.mjs && node --check setup.mjs && node --check overlay.mjs && node --check hit-region.mjs && node --check server.mjs && node --check state.mjs && node --check storage.mjs && node --check preload.cjs && node --check integrations/env.mjs && node --check integrations/hooks.mjs && node --check integrations/codex.mjs && node --check integrations/send-event.mjs && node --check dsh-bridge/lib/index.js",
     "test": "node --test tests/*.spec.mjs",
     "start": "electron .",
     "package": "npm run build && electron-builder --win portable --x64"

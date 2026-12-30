@@ -53,6 +53,7 @@ function App() {
   function connectionText(source) {
     const row = state.activity.sources?.[source];
     const installed = state.connections?.[source];
+    if (source !== 'dsh' && installed?.needsReconfigure) return '路径已失效';
     if (source !== 'dsh' && !installed?.ready) return installed?.enabled ? '待完成配置' : '未配置';
     if (row?.lastSeen) return statusLabels[row.status] || intentLabels[row.intent] || '已收到事件';
     if (installed?.ready) return '已配置 · 等待新事件';
@@ -115,6 +116,15 @@ function App() {
     </section>}
 
     {tab === 'connections' && <section className="connections">
+      {state.environment && <div className="connection">
+        <div className="connection-line"><div><h2>本机运行环境</h2>
+          <span className="status">{state.environment.preferredTransport === 'node'
+            ? `Node.js ${state.environment.node?.version || ''}（高速模式）`
+            : 'PowerShell（兼容兜底）'}</span></div></div>
+        <p className="connection-note">{state.environment.preferredTransport === 'node'
+          ? `自动探测到 ${state.environment.node?.source || '本机'} Node：${state.environment.node?.exe || ''}`
+          : `未检测到 Node.js（≥ 18），将自动使用 PowerShell 兜底：${state.environment.powershell?.exe || 'powershell.exe'}`}</p>
+      </div>}
       {[['codex', 'Codex 桌面端 / CLI'], ['claude', 'Claude Code'], ['antigravity', 'Antigravity']].map(([source, label]) => <div className="connection" key={source}>
         <div className="connection-line"><div><h2>{label}</h2><span className="status">{connectionText(source)}</span></div>
           <div className="inline-actions"><button className={state.connections[source]?.ready ? '' : 'primary'} disabled={!!busy} onClick={() => run(source, async () => {

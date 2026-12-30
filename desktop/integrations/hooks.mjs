@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { configureCodex, readCodexSetup } from './codex.mjs';
+import { detectNodeRuntime, detectPowerShell, inspectHostEnvironment, validateInstalledHandler } from './env.mjs';
 
 const ANTIGRAVITY_HOOK_KEY = 'whalepet-observer';
 const EVENTS = {
@@ -16,32 +17,8 @@ const EVENTS = {
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const psLiteral = value => `'${value.replaceAll("'", "''")}'`;
-function resolveNode() {
-  if (process.env.WHALEPET_DISABLE_NODE_HOOK === '1') return null;
-  const exeName = process.platform === 'win32' ? 'node.exe' : 'node';
-  const pathDirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
-  for (const dir of pathDirs) {
-    const candidate = path.join(dir, exeName);
-    if (existsSync(candidate)) return { exe: candidate, onPath: true };
-  }
-  const extra = [];
-  if (process.platform === 'win32') {
-    if (process.env.ProgramFiles) extra.push(path.join(process.env.ProgramFiles, 'nodejs', 'node.exe'));
-    if (process.env['ProgramFiles(x86)']) extra.push(path.join(process.env['ProgramFiles(x86)'], 'nodejs', 'node.exe'));
-    if (process.env.LOCALAPPDATA) extra.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'nodejs', 'node.exe'));
-  }
-  for (const candidate of extra) {
-    if (existsSync(candidate)) return { exe: candidate, onPath: false };
-  }
-  return null;
-}
 function resolvePowerShell() {
-  if (process.platform === 'win32') {
-    const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
-    const full = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    if (existsSync(full)) return full;
-  }
-  return 'powershell.exe';
+  return detectPowerShell().exe;
 }
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -82,7 +59,7 @@ export function createHookManager({ dataDir, resourceDir }) {
     antigravity: path.join(process.env.ANTIGRAVITY_CONFIG_DIR || path.join(os.homedir(), '.gemini', 'config'), 'hooks.json'),
   };
   let mutation = Promise.resolve();
-  const nodeInfo = resolveNode();
+  const nodeInfo = detectNodeRuntime();
   const nodeExe = nodeInfo?.exe || null;
 
   async function installSenders() {
@@ -182,21 +159,42 @@ export function createHookManager({ dataDir, resourceDir }) {
         const hasInstalledHooks = isObject(entry);
         const expected = canonical(buildAntigravityHook());
         const enabled = hasInstalledHooks && canonical(entry) === expected;
-        const message = enabled ? '已配置，新开 Antigravity 会话后生效。'
+        const agyHandlers = hasInstalledHooks
+          ? [...(entry.SessionStart || []), ...(entry.PreToolUse || []).flatMap(g => g.hooks || [])]
+          : [];
+        const broken = agyHandlers.map(validateInstalledHandler).find(res => !res.ok);
+        const needsReconfigure = Boolean(broken);
+        const ready = enabled && !needsReconfigure;
+        const message = broken ? `已配置的发送器路径已失效（${broken.missing}），请点击重新配置修复。`
+          : enabled ? '已配置，新开 Antigravity 会话后生效。'
           : hasInstalledHooks ? '接入项需要更新，可重新配置' : '未接入';
-        return { enabled, hasInstalledHooks, ready: enabled, configPath, message };
+        return { enabled, hasInstalledHooks, ready, needsReconfigure, configPath, message };
       }
       const config = parseConfig(await readOptional(configPath), configPath);
-      const installed = EVENTS[source].filter(event => (config.hooks?.[event] || [])
-        .some(group => group.hooks.some(handler => owned(source, handler, registry))));
+      const installedHandlers = [];
+      const installed = EVENTS[source].filter(event => {
+        let hit = false;
+        for (const group of config.hooks?.[event] || []) {
+          for (const handler of group.hooks) {
+            if (owned(source, handler, registry)) {
+              hit = true;
+              installedHandlers.push(handler);
+            }
+          }
+        }
+        return hit;
+      });
       const enabled = installed.length === EVENTS[source].length;
       const disabled = config.disableAllHooks === true;
-      const setup = source === 'codex' && enabled ? await readCodexSetup(dataDir, configPath) : { ready: enabled };
-      const message = disabled ? '工具设置已禁用 Hooks' : enabled
-        ? source === 'codex' ? setup.message : '已配置，新开 Claude Code 会话后生效。'
+      const broken = installedHandlers.map(validateInstalledHandler).find(res => !res.ok);
+      const needsReconfigure = Boolean(broken);
+      const setup = source === 'codex' && enabled && !needsReconfigure ? await readCodexSetup(dataDir, configPath) : { ready: enabled && !needsReconfigure };
+      const message = disabled ? '工具设置已禁用 Hooks'
+        : broken ? `已配置的发送器路径已失效（${broken.missing}），请点击重新配置修复。`
+        : enabled ? (source === 'codex' ? setup.message : '已配置，新开 Claude Code 会话后生效。')
         : installed.length ? '接入项不完整，可重新连接' : '未接入';
-      return { enabled, hasInstalledHooks: installed.length > 0, ready: enabled && !disabled && setup.ready, configPath,
-        ...(source === 'codex' ? { needsTrust: enabled && !setup.ready,
+      return { enabled, hasInstalledHooks: installed.length > 0, ready: enabled && !disabled && !needsReconfigure && setup.ready, needsReconfigure, configPath,
+        ...(source === 'codex' ? { needsTrust: enabled && !needsReconfigure && !setup.ready,
           canChooseExecutable: setup.canChooseExecutable, supportedEvents: setup.supportedEvents } : {}), message };
     } catch (error) { return { enabled: false, configPath, message: error.message }; }
   }
@@ -356,5 +354,10 @@ export function createHookManager({ dataDir, resourceDir }) {
     mutation = next.catch(() => {});
     return next;
   }
-  return { status, enable: (source, options) => enqueue(source, true, options), disable: source => enqueue(source, false) };
+  return {
+    status,
+    environment: () => inspectHostEnvironment(),
+    enable: (source, options) => enqueue(source, true, options),
+    disable: source => enqueue(source, false),
+  };
 }
