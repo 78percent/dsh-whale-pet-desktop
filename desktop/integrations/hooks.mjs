@@ -19,17 +19,19 @@ const psLiteral = value => `'${value.replaceAll("'", "''")}'`;
 function resolveNode() {
   if (process.env.WHALEPET_DISABLE_NODE_HOOK === '1') return null;
   const exeName = process.platform === 'win32' ? 'node.exe' : 'node';
-  const candidates = [];
-  for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-    candidates.push(path.join(dir, exeName));
+  const pathDirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  for (const dir of pathDirs) {
+    const candidate = path.join(dir, exeName);
+    if (existsSync(candidate)) return { exe: candidate, onPath: true };
   }
+  const extra = [];
   if (process.platform === 'win32') {
-    if (process.env.ProgramFiles) candidates.push(path.join(process.env.ProgramFiles, 'nodejs', 'node.exe'));
-    if (process.env['ProgramFiles(x86)']) candidates.push(path.join(process.env['ProgramFiles(x86)'], 'nodejs', 'node.exe'));
-    if (process.env.LOCALAPPDATA) candidates.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'nodejs', 'node.exe'));
+    if (process.env.ProgramFiles) extra.push(path.join(process.env.ProgramFiles, 'nodejs', 'node.exe'));
+    if (process.env['ProgramFiles(x86)']) extra.push(path.join(process.env['ProgramFiles(x86)'], 'nodejs', 'node.exe'));
+    if (process.env.LOCALAPPDATA) extra.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'nodejs', 'node.exe'));
   }
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
+  for (const candidate of extra) {
+    if (existsSync(candidate)) return { exe: candidate, onPath: false };
   }
   return null;
 }
@@ -80,7 +82,8 @@ export function createHookManager({ dataDir, resourceDir }) {
     antigravity: path.join(process.env.ANTIGRAVITY_CONFIG_DIR || path.join(os.homedir(), '.gemini', 'config'), 'hooks.json'),
   };
   let mutation = Promise.resolve();
-  const nodeExe = resolveNode();
+  const nodeInfo = resolveNode();
+  const nodeExe = nodeInfo?.exe || null;
 
   async function installSenders() {
     await mkdir(path.dirname(senderPs1), { recursive: true });
@@ -119,14 +122,20 @@ export function createHookManager({ dataDir, resourceDir }) {
     // and rely on tool IDs to tolerate begin/end delivery races (matches upstream).
     const async = !['SessionStart', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop',
       'Stop', 'Interrupt', 'SessionEnd'].includes(event);
-    const timeout = nodeExe ? 2 : 5;
-    if (nodeExe) {
+    const canUseShellNode = nodeExe && (!/\s/.test(nodeExe) || nodeInfo.onPath);
+    const useNode = source === 'claude' ? Boolean(nodeExe) : canUseShellNode;
+    const timeout = useNode ? 2 : 5;
+    if (useNode) {
       const nodeArgs = [senderMjs, '--source', source, '--connection-file', connectionFile];
       if (source === 'claude') {
         return { type: 'command', command: nodeExe, args: nodeArgs, timeout, async, onFailure: 'continue' };
       }
+      // Codex executes commandWindows via PowerShell (-Command). Leading double quotes
+      // without `&` are parsed as a string literal in PowerShell, so use an unquoted
+      // executable path (or bare `node` when PATH contains a spaced install dir).
+      const nodeCmd = /\s/.test(nodeExe) ? 'node' : nodeExe;
       const quote = value => `"${value.replaceAll('"', '\\"')}"`;
-      const command = `${quote(nodeExe)} ${quote(senderMjs)} --source ${source} --connection-file ${quote(connectionFile)}`;
+      const command = `${nodeCmd} ${quote(senderMjs)} --source ${source} --connection-file ${quote(connectionFile)}`;
       return { type: 'command', command, commandWindows: command, timeout, async };
     }
     const psExe = resolvePowerShell();

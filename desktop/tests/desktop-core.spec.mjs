@@ -329,3 +329,46 @@ test('state: propagates same-session intent upgrade immediately without MIN_DISP
     store.close();
   }
 });
+
+test('hooks: Codex commandWindows executes cleanly via PowerShell -Command', { skip: process.platform !== 'win32' }, async () => {
+  const { spawn } = await import('node:child_process');
+  const { mkdir } = await import('node:fs/promises');
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'whalepet-codex-cmd-'));
+  const prevCodexHome = process.env.CODEX_HOME;
+  const received = [];
+  const token = 'codex-ps-cmd-token';
+  const receiver = await createReceiver({ token, onEvent: (e) => received.push(e) });
+  try {
+    const dataDir = path.join(tempRoot, 'data');
+    const codexDir = path.join(tempRoot, 'codex');
+    const resourceDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../integrations');
+    process.env.CODEX_HOME = codexDir;
+    await mkdir(dataDir, { recursive: true });
+    await mkdir(codexDir, { recursive: true });
+    await writeFile(path.join(dataDir, 'connection.json'), JSON.stringify({ endpoint: receiver.endpoint, token }), 'utf8');
+
+    const mgr = createHookManager({ dataDir, resourceDir });
+    await mgr.enable('codex');
+    const installed = JSON.parse(await readFile(path.join(codexDir, 'hooks.json'), 'utf8'));
+    const cmdWin = installed.hooks.SessionStart[0].hooks[0].commandWindows;
+    assert.ok(!cmdWin.startsWith('"'), 'Codex commandWindows must not start with a bare quote for PowerShell -Command');
+
+    const exitCode = await new Promise((resolve, reject) => {
+      const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', cmdWin], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      child.on('error', reject);
+      child.on('close', resolve);
+      child.stdin.end(Buffer.from(JSON.stringify({ session_id: 'codex-ps-1', hook_event_name: 'SessionStart' }), 'utf8'));
+    });
+    assert.equal(exitCode, 0);
+    assert.equal(received.length, 1);
+    assert.equal(received[0].source, 'codex');
+    assert.equal(received[0].sessionId, 'codex-ps-1');
+  } finally {
+    if (prevCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = prevCodexHome;
+    receiver.close();
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
