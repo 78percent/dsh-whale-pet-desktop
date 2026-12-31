@@ -7,19 +7,13 @@
 让大肥鱼住进 Windows 桌面：实时感知 Codex、Claude Code、Antigravity 与 DeepSeek Harness 工作状态，常驻陪你写代码。
 
 [![GitHub Release](https://img.shields.io/github/v/release/78percent/dsh-whale-pet-desktop?include_prereleases&style=flat-square&logo=github&label=release&color=2ea44f)](https://github.com/78percent/dsh-whale-pet-desktop/releases)
-[![GitHub Downloads](https://img.shields.io/github/downloads/78percent/dsh-whale-pet-desktop/total?style=flat-square&logo=github&label=Release%20Downloads)](https://github.com/78percent/dsh-whale-pet-desktop/releases)
-[![Last Commit](https://img.shields.io/github/last-commit/78percent/dsh-whale-pet-desktop?style=flat-square&logo=github&label=Last%20Commit)](https://github.com/78percent/dsh-whale-pet-desktop/commits/main/)
+[![GitHub Downloads](https://img.shields.io/github/downloads/78percent/dsh-whale-pet-desktop/total?style=flat-square&logo=github&label=downloads)](https://github.com/78percent/dsh-whale-pet-desktop/releases)
 [![GitHub Stars](https://img.shields.io/github/stars/78percent/dsh-whale-pet-desktop?style=flat-square&logo=github)](https://github.com/78percent/dsh-whale-pet-desktop/stargazers)
 [![GitHub Issues](https://img.shields.io/github/issues/78percent/dsh-whale-pet-desktop?style=flat-square&logo=github)](https://github.com/78percent/dsh-whale-pet-desktop/issues)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows&logoColor=white)](#支持范围)
 [![Electron](https://img.shields.io/badge/Electron-Desktop-47848F?style=flat-square&logo=electron&logoColor=white)](#从源码构建)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](./LICENSE)
 [![Upstream](https://img.shields.io/badge/Upstream-dsh--whale--pet-2f81f7?style=flat-square)](https://github.com/luweiyabo/dsh-whale-pet)
-
-[![Codex Supported](https://img.shields.io/badge/Codex-Supported-167D64?style=flat-square)](#接入-ai-工具)
-[![Claude Code Supported](https://img.shields.io/badge/Claude_Code-Supported-C45F3B?style=flat-square)](#接入-ai-工具)
-[![Antigravity Supported](https://img.shields.io/badge/Antigravity-Supported-3467D6?style=flat-square)](#接入-ai-工具)
-[![DeepSeek Harness Supported](https://img.shields.io/badge/DeepSeek_Harness-Supported-4D56CE?style=flat-square)](#接入-ai-工具)
 
 [核心特性](#核心特性) · [动作预览](#动作预览) · [支持范围](#支持范围) · [快速上手](#快速上手) · [接入 AI 工具](#接入-ai-工具) · [常见问题](#常见问题) · [从源码构建](#从源码构建) · [许可与致谢](#许可与致谢)
 
