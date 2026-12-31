@@ -4,7 +4,7 @@
 
 # WhalePet Desktop
 
-让大肥鱼住进 Windows 桌面：感知 Codex、Claude Code 与 DSH 状态，常驻陪你写代码。
+让大肥鱼住进 Windows 桌面：实时感知 Codex、Claude Code、Antigravity 与 DeepSeek Harness 工作状态，常驻陪你写代码。
 
 [![GitHub Release](https://img.shields.io/github/v/release/78percent/dsh-whale-pet-desktop?include_prereleases&style=flat-square&logo=github&label=release&color=2ea44f)](https://github.com/78percent/dsh-whale-pet-desktop/releases)
 [![GitHub Downloads](https://img.shields.io/github/downloads/78percent/dsh-whale-pet-desktop/total?style=flat-square&logo=github&label=downloads)](https://github.com/78percent/dsh-whale-pet-desktop/releases)
@@ -15,15 +15,23 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](./LICENSE)
 [![Upstream](https://img.shields.io/badge/Upstream-dsh--whale--pet-2f81f7?style=flat-square)](https://github.com/luweiyabo/dsh-whale-pet)
 
-[动作预览](#动作预览) · [支持范围](#支持范围) · [快速上手](#快速上手) · [接入 AI 工具](#接入-ai-工具) · [从源码构建](#从源码构建) · [许可与版权](#许可与版权)
+[核心特性](#核心特性) · [动作预览](#动作预览) · [支持范围](#支持范围) · [快速上手](#快速上手) · [接入 AI 工具](#接入-ai-工具) · [常见问题](#常见问题) · [从源码构建](#从源码构建) · [许可与致谢](#许可与致谢)
 
 </div>
 
-本桌面端基于 [luweiyabo/dsh-whale-pet](https://github.com/luweiyabo/dsh-whale-pet) 适配，由社区独立维护（非官方预览版，与 DSH Desktop 不同）。角色素材、95 个透明动画与核心播放逻辑来自上游，桌面版负责 Windows 透明置顶窗口、系统托盘以及多工具状态接入。
+**WhalePet Desktop** 是基于 [luweiyabo/dsh-whale-pet](https://github.com/luweiyabo/dsh-whale-pet) 二次开发的 Windows 独立桌面端（社区维护，与 DSH Desktop 无关）。无需打开浏览器或 DSH 页面，大肥鱼即可透明置顶常驻桌面，在你的 AI 编程助手思考、写代码、调用工具、等待审批或报错时同步做出动作与气泡反馈。
+
+## 核心特性
+
+- **多工具状态感知**：一键配置 **Codex**、**Claude Code**、**Antigravity** 本地 Hooks，并支持通过桥接插件接入 **DeepSeek Harness**。
+- **隐私优先，纯本机通信**：仅监听本机 `127.0.0.1` 随机端口 + 令牌校验，只传输状态与会话 ID，**不读取、不上传**提示词、代码和模型回复。
+- **高速 Hook 传输与自检**：自动探测本机 Node.js（≥ 18，覆盖 PATH / nvm-windows / Volta / Scoop / fnm 等）走低延迟发送，无 Node 环境自动回退 PowerShell；支持失效路径检测与一键修复。
+- **95 个透明动画 + 自定义动作**：完整继承上游 16 个分类、95 个 640×360 透明动画；支持自由编辑动作池、绑定工作状态映射，或导入本地 WebM / MP4。
+- **桌面原生交互**：无边框透明置顶、空白区域像素级鼠标穿透、多显示器自由拖拽切屏、甩抛惯性、指路移动、可调任务动作节奏（紧凑 / 均衡 / 安静），以及休眠锁屏后交互区自动恢复。
 
 ## 动作预览
 
-内置上游全部 **16 个分类、95 个透明动画**，悬停可看动作名（[查看完整 95 个动作展示](https://github.com/luweiyabo/dsh-whale-pet#动作展示)）：
+内置上游全部 **16 个分类、95 个透明动画**，鼠标悬停可看中文动作名（[查看完整 95 个动作展示](https://github.com/luweiyabo/dsh-whale-pet#动作展示)）：
 
 <div align="center">
   <img src="https://raw.githubusercontent.com/luweiyabo/dsh-whale-pet/main/docs/images/actions/idle/breathing.gif" width="150" alt="待机呼吸休闲" title="待机呼吸休闲">
@@ -44,67 +52,121 @@
 
 ## 支持范围
 
-| 项目 | 说明 |
+| 项目 | 接入方式与说明 |
 |---|---|
-| 系统 | Windows 10 / 11（x64） |
-| Codex | 桌面端与 CLI（一键配置用户级 Hooks） |
-| Claude Code | 一键配置用户级 Hooks（建议 v2.1.295+） |
-| DeepSeek Harness | 通过桥接插件接入 **Web profile（`--profile web`）**，区别于 DSH Desktop 的 `desktop` profile；`engines.dsh` 声明覆盖 `0.1.x` / `0.2.x` / `0.3.0-rc.1`（其中 `0.3.0-rc.1` 目前为按上游协议静态对齐，尚未在 DSH 0.3.0 实机验证） |
+| 操作系统 | Windows 10 / 11（x64） |
+| **Codex**（桌面端 / CLI） | 设置页一键配置用户级 Hooks 并完成定向授权（`~/.codex/hooks.json`） |
+| **Claude Code** | 设置页一键配置用户级 Hooks（`~/.claude/settings.json`，建议 v2.1.295+） |
+| **Antigravity** | 设置页一键配置用户级 Hooks（`~/.gemini/config/hooks.json`） |
+| **DeepSeek Harness** | 导出桥接插件并安装到 **Web profile（`--profile web`）**，区别于 DSH Desktop 的 `desktop` profile；`engines.dsh` 覆盖 `0.1.x` / `0.2.x` / `0.3.0-rc.1` |
 
 ## 快速上手
 
-1. 从 [Releases](https://github.com/78percent/dsh-whale-pet-desktop/releases) 下载 `WhalePet-<版本号>.exe`，双击即可运行（无需安装 Node.js 或 Python）。安装包目前未签名，可通过 Release 页的 SHA256 核对文件。
-2. 首次启动会打开设置页；之后**右键点大肥鱼**或**双击托盘图标**都能随时打开设置。
-3. 升级时先从托盘退出旧版再运行新版，设置和自定义动画会自动保留。
+1. 前往 [Releases](https://github.com/78percent/dsh-whale-pet-desktop/releases) 下载便携包 `WhalePet-<版本号>.exe`，双击直接运行（无需预先安装 Node.js 或 Python）。
+2. 首次启动会自动打开设置页；之后**右键点击大肥鱼**或**双击系统托盘图标**都可随时打开设置。
+3. 升级时先从系统托盘退出旧版，再启动新版，原有设置、动作池和自定义动画会自动保留。
 
 ### 常用操作
-- **拖动与切屏**：按住大肥鱼随意拖，拖到另一块屏幕松手自动切换，也可在右键菜单里选择显示器。
-- **互动**：单击回应、双击播特殊动作，透明空白区域自动鼠标穿透。
-- **指路**：右键 → **选择目的地** → 点击桌面任意位置（`Esc` 取消）。
-- **自定义动画**：在设置 → **动作** 页管理动作池、状态映射，或导入透明背景 WebM / MP4。
+
+- **拖动与多屏切换**：按住大肥鱼随意拖拽，拖到另一块屏幕松手自动切换显示器；也可在右键菜单或设置页手动指定显示器。
+- **点击与互动**：单击触发回应、双击播放特殊动作；空白透明区域自动鼠标穿透，不挡底层窗口操作。
+- **指路移动**：右键 → **选择目的地** → 点击桌面任意位置让大肥鱼跑过去（按 `Esc` 取消）。
+- **外观与节奏**：在 **设置 → 外观** 调整尺寸（200–800）、默认角落、活跃程度（安静 / 均衡 / 活泼）、任务动作节奏（紧凑 / 均衡 / 安静）、状态气泡与交互动效。
+- **自定义动画**：在 **设置 → 动作** 搜索/预览动作、管理自主/移动/点击动作池、配置工作状态映射，或导入透明背景 WebM / MP4。
 
 ## 接入 AI 工具
 
-状态监听仅在本机 `127.0.0.1` 完成，只传输状态与会话标识，不读取或上传提示词、代码和模型回复。
+所有接入操作均在 **设置 → 连接** 页面完成。修改已有配置前会自动备份原文件，并在移除接入时仅清理桌宠自身写入的条目，不影响你的其他配置。
 
 ### Codex（桌面端 / CLI）
-打开 **设置 → 连接 → Codex → 一键配置**，程序会自动查找本机 Codex、备份原配置并完成钩子配置，新开会话即可生效。若未自动找到路径，点击 **选择 codex.exe…** 手动指定原生 `codex.exe`；自定义了 `CODEX_HOME` 时，在同一环境下启动桌宠即可。
+
+点击 **Codex → 一键配置**，程序会自动查找本机 `codex.exe`、备份原配置、写入 Hooks 并完成对应钩子的定向授权（不使用全局跳过授权），新开会话即可生效。若为非标准安装路径，点击 **选择 codex.exe…** 手动指定即可；使用自定义 `CODEX_HOME` 时，在同一环境变量下启动桌宠即可。
 
 ### Claude Code
-打开 **设置 → 连接 → Claude Code → 一键配置**，程序会备份并合并 `.claude/settings.json`，新开会话即可生效。自定义了 `CLAUDE_CONFIG_DIR` 时，在同一环境下启动桌宠即可。
+
+点击 **Claude Code → 一键配置**，程序会备份并合并 `~/.claude/settings.json`，新开会话生效。若自定义了 `CLAUDE_CONFIG_DIR`，在同一环境下启动桌宠即可。
+
+### Antigravity
+
+点击 **Antigravity → 一键配置**，程序会备份并在 `~/.gemini/config/hooks.json` 中写入 `whalepet-observer` 钩子，监听会话、调用与工具事件，新开会话生效。若自定义了 `ANTIGRAVITY_CONFIG_DIR`，在同一环境下启动桌宠即可。
 
 ### DeepSeek Harness（Web profile）
-打开 **设置 → 连接 → 导出桥接插件**，选择导出目录后安装命令会自动复制到剪贴板，在 DSH 终端执行：
+
+点击 **DeepSeek Harness → 导出桥接插件**，选择导出目录后安装命令会自动复制到剪贴板，在 DSH 终端执行：
 
 ```powershell
 dsh plugin --profile web add "你的导出目录/whale-pet-dsh-bridge"
 ```
 
-注意这里使用的是 `--profile web`（Web profile），不是 DSH Desktop 的 `desktop` profile。安装后重启该 profile，保持至少一个本机 `localhost` / `127.0.0.1` 的 DSH 页面连接即可。
+安装完成后重启 Web profile，并保持至少一个本机 `localhost` / `127.0.0.1` 的 DSH 页面处于连接状态即可。
+
+> **关于 Hook 传输方式**：连接页顶部会显示本机运行环境。检测到 Node.js ≥ 18 时自动启用高速 Node 发送器（毫秒级响应）；未检测到时自动使用系统 PowerShell 兜底，无需手动折腾。
 
 ## 数据目录
 
-配置、自定义动画和配置备份保存在 `%APPDATA%\WhalePetDesktop`：
-- `connection.json`：本机通信端口与随机 token，请勿分享给他人。
-- `hook-backups/`：一键配置前自动备份的原配置文件，默认最多保留最近 20 份（可能包含你的个人配置/凭据，请勿分享）。
+配置、自定义动画与备份文件均保存在 `%APPDATA%\WhalePetDesktop`（也可通过设置页左下角「数据文件夹」一键打开，或用 `WHALEPET_DATA_DIR` 覆盖）：
+
+- `connection.json`：本机通信端口与随机 token，**请勿分享给他人**。
+- `hook-backups/`：一键配置前自动备份的原配置文件（最多保留最近 20 份，可能包含个人配置或凭据，**请勿分享**）。
+- `integrations/`：持久化后的 Hook 发送脚本，避免便携版移动路径后失效。
+
+## 常见问题
+
+<details>
+<summary><strong>Windows 弹出 SmartScreen 风险提示怎么办？</strong></summary>
+
+便携版安装包目前未购买代码签名证书，Windows 首次运行可能弹窗拦截。可在 Release 页面核对 SHA256 校验值后，点击「更多信息 → 仍要运行」。
+
+</details>
+
+<details>
+<summary><strong>一键配置后没有收到状态，或提示“路径已失效”？</strong></summary>
+
+1. 先确认已在对应 AI 工具中**新开会话**（已有旧会话不会热加载新 Hooks）。
+2. 如果你卸载/移动了 Node.js 或迁移过配置目录，连接页会自动检测并提示“路径已失效”，点击 **重新配置** 即可修复。
+3. 可在 **设置 → 连接 → 最近活动** 观察是否收到真实会话事件。
+
+</details>
+
+<details>
+<summary><strong>导入的自定义 MP4 动画背景是黑色的？</strong></summary>
+
+普通 H.264 MP4 不含 Alpha 透明通道，播放时会显示黑底。建议使用带透明通道的 WebM（VP9 + `yuva420p`，推荐 640×360）。
+
+</details>
+
+<details>
+<summary><strong>电脑休眠或锁屏回来后大肥鱼点不动了？</strong></summary>
+
+程序已内置唤醒与解锁自动恢复机制；若偶发透明窗状态异常，可右键托盘图标选择「回家」或隐藏后再显示。
+
+</details>
 
 ## 从源码构建
 
-需要 Windows x64 与 Node.js 24+，首次克隆后在 `desktop/` 目录执行一键环境检测与初始化：
+需要 Windows x64 与 Node.js 24+，在 `desktop/` 目录执行一键初始化与启动：
 
 ```powershell
-npm run setup
-npm start
+npm run setup    # 自动检查环境、安装依赖/Electron/esbuild 并构建
+npm start        # 启动开发版
 ```
 
-也可单独运行 `npm run doctor` 检查本机 Node、npm、Electron/esbuild 二进制与构建状态，或执行 `npm run package` 打包便携版 exe。
+其他常用命令：
 
-产物输出到 `desktop/release/`。
+```powershell
+npm run doctor   # 仅检查本机 Node、npm、Electron/esbuild 二进制与构建产物状态
+npm run check    # 语法检查
+npm test         # 运行核心单元测试
+npm run package  # 打包便携版 exe，产物输出到 desktop/release/
+```
 
-## 许可与版权
+## 许可与致谢
 
-- **源代码**：上游项目与桌面端代码采用 MIT License（双版权声明与混合许可摘要见 [LICENSE](./LICENSE)）。
-- **动画素材**：遵循上游非商用素材许可，见 [ASSET-LICENSE.md](../ASSET-LICENSE.md) 与 [THIRD_PARTY_ASSETS.md](../THIRD_PARTY_ASSETS.md)。
+- **源代码**：上游项目与桌面端原创代码均采用 MIT License（双版权声明与混合许可摘要见 [LICENSE](./LICENSE)）。
+- **上游致谢**：
+  - 桌面端直接基于 [luweiyabo/dsh-whale-pet](https://github.com/luweiyabo/dsh-whale-pet) 适配与同步；
+  - 角色动画素材源头来自 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)。
+- **形象与素材许可**：大肥鱼（鲸鱼娘）为社区二创形象（非 DeepSeek 官方形象），原型「溟月」出自 B 站 [@上善无形](https://space.bilibili.com/4456176)，DeepSeek 女仆版设计出自 B 站 [@ZipZipPipe](https://space.bilibili.com/4168597)，遵循 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)（禁止商业使用）。详见 [ASSET-LICENSE.md](../ASSET-LICENSE.md) 与 [THIRD_PARTY_ASSETS.md](../THIRD_PARTY_ASSETS.md)。
 - **第三方组件**：内置 Electron、React 等开源声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
-以上 4 份文件均随安装包打包在 `resources/notices/` 目录中。
+以上 4 份文件均随安装包一并打包在 `resources/notices/` 目录中。
